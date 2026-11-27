@@ -13,6 +13,14 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.1
+
+Friday 27. Nov 2026 12:15
+
+- The toolbar in the header has a new look: logo, trip list, the number of caches as a small badge and four buttons with matching icons, all in one row. It uses light colours on geocaching.com's green header and dark ones on Project-GC's light header, and nothing else on the page changes
+- A long trip name is shortened with "…" (hover over the list to see the whole name), and in narrow windows the "Add caches to:" text is hidden so the count no longer wraps onto a new line
+- If your cachetur.no language can't be loaded, the assistant keeps your browser's language instead of switching to English. The browser console shows which language is used and which language your cachetur.no account has
+
 ### Version 4.0.0
 
 Friday 27. Nov 2026 11:58
