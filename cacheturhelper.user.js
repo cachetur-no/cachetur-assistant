@@ -698,11 +698,22 @@ function ctCheckLogin() {
     _ctCacheturUser = response.username || "";
     // Use the language chosen on cachetur.no (when known), and build the header once its texts are loaded
     _ctLanguage = response.language || "";
-    if (_ctLanguage && _ctLanguage !== i18next.language) i18next.changeLanguage(_ctLanguage, continueLogin);
-    else continueLogin();
+    const browserLanguage = i18next.language;
+    if (!_ctLanguage || ctSameLanguage(_ctLanguage, browserLanguage)) {
+      continueLogin();
+      return;
+    }
+    i18next.changeLanguage(_ctLanguage, function (err) {
+      // The file could not be loaded: keep the browser's language (already loaded) instead of falling back to English
+      if (err) {
+        console.warn("[Cachetur] Could not load the language " + _ctLanguage + ", keeping " + browserLanguage, err);
+        i18next.changeLanguage(browserLanguage, continueLogin);
+      } else continueLogin();
+    });
   });
 
   function continueLogin() {
+    console.log("[Cachetur] Language " + i18next.language + " (browser: " + (navigator.language || "?") + ", cachetur.no account: " + (_ctLanguage || "not set") + ")");
     if (!_ctCacheturUser) {
       console.log("Not logged in" + (loginError ? " (" + loginError.code + ")" : ""));
       _initialized = false;            // ikke lås
@@ -716,6 +727,15 @@ function ctCheckLogin() {
 }
 
 
+
+// Whether two language codes get the same texts from cachetur.no (nb_NO, nb-NO, nb, no and nn are all Norwegian).
+function ctSameLanguage(a, b) {
+    const norm = function (code) {
+        const c = String(code || "").toLowerCase().replace("_", "-");
+        return /^(nb|no|nn)(-|$)/.test(c) ? "nb" : c;
+    };
+    return norm(a) === norm(b);
+}
 
 function ctInvalidateLogin() {
     _ctCacheturUser = '';
