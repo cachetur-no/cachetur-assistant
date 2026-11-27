@@ -2617,7 +2617,7 @@ function ctUpdateAddImage(codeAddedTo) {
             // If added → ensure comment + priorities exist (idempotent)
             if (codeIsAdded) {
                 // Comment icon (left: 60px)
-                if (toolbar.find('.cachetur-add-comment[data-code="' + ctEsc(code) + '"]').length === 0) {
+                if (toolbar.find('.cachetur-add-comment[data-code="' + ctCss(code) + '"]').length === 0) {
                     const commentControl = $(
                         '<img src="https://cachetur.no/api/img/cachetur-comment.png" ' +
                         ' data-code="' + ctEsc(code) + '" title="' + ctTH('comments.add') + '" ' +
@@ -2816,7 +2816,7 @@ function ctCreatePriorityControl(img, code, priority) {
     if (_ctPage === "gc_geocache") {
         // GC cache page: use the controls container and avoid duplicates
         const container = $("#cachetur-controls-container");
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctCss(code) + '"]';
         if (container.find(selector).length > 0) return;
 
         const li = $('<li></li>');
@@ -2828,7 +2828,7 @@ function ctCreatePriorityControl(img, code, priority) {
     } else if (_ctPage === "gc_map_new") {
         // GC new/live map: use the controls container and avoid duplicates
         const container = $("#cachetur-controls-container");
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctCss(code) + '"]';
         if (container.find(selector).length > 0) return;
 
         const li = $('<li></li>').insertAfter(".cachetur-add-comment");
@@ -2841,7 +2841,7 @@ function ctCreatePriorityControl(img, code, priority) {
     } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
         // GC classic map / GCTour: append next to the "sent" label and avoid duplicates
         const container = img.parent(); // same parent as the "sent" link
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctCss(code) + '"]';
         if (container.find(selector).length > 0) return;
 
         control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + ctEsc(code) + '">' +
@@ -2863,7 +2863,7 @@ function ctCreatePriorityControl(img, code, priority) {
             img.css({ position: "absolute", top: 0, left: "20px", cursor: "pointer", zIndex: 2 });
         }
 
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctCss(code) + '"]';
         if (toolbar.find(selector).length > 0) return;
 
         const left = 60 + priority * 20; // p1=80, p2=100, p3=120
