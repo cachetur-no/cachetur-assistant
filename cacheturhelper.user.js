@@ -681,7 +681,9 @@ function ctPreInit() {
 
 function ctCheckLogin() {
   console.log("Checking login");
-  ctApiCall("user_get_current", "", function(response) {
+  let loginError = null;
+  ctApiCall("user_get_current", "", function(response, error) {
+    loginError = error;
     _ctCacheturUser = response.username || "";
     // Use the language chosen on cachetur.no (when known), and build the header once its texts are loaded
     _ctLanguage = response.language || "";
@@ -691,9 +693,9 @@ function ctCheckLogin() {
 
   function continueLogin() {
     if (!_ctCacheturUser) {
-      console.log("Not logged in");
+      console.log("Not logged in" + (loginError ? " (" + loginError.code + ")" : ""));
       _initialized = false;            // ikke lås
-      ctInitNotLoggedIn();
+      ctInitNotLoggedIn(loginError);
     } else {
       console.log("Login OK");
       _initialized = false;            // tving reinit på SPA (gc_gctour)
@@ -709,44 +711,163 @@ function ctInvalidateLogin() {
     $("#cachetur-header").remove();
 }
 
+const CT_API_TIMEOUT_MS = 30000;
+const CT_LOGIN_URL = "https://cachetur.no/login";
+
+// POSTs to the cachetur.no API and calls back exactly once: callback(data, error).
+// Success: data is the response's data and error is null. Failure: data is "" (what callers have always got) and
+// error is { code, message, status }: code is the server's error ("UNAUTHORIZED", "BASIC_NOT_ALLOWED", "INVALID",
+// "RATE_LIMITED", ...) or "NETWORK", "TIMEOUT", "BAD_RESPONSE"; message is the server's own text; status the HTTP status.
 function ctApiCall(call, params, callback) {
-    let appId = "Cacheturassistenten " + GM_info.script.version + " - " + _ctPage;
+    const appId = "Cacheturassistenten " + GM_info.script.version + " - " + _ctPage;
+    let done = false;
+    const finish = function (data, error) {
+        if (done) return;
+        done = true;
+        if (error) console.warn("[Cachetur] API call " + call + " failed: " + error.code + (error.message && error.message !== error.code ? " (" + error.message + ")" : "") + (error.status ? ", HTTP " + error.status : ""));
+        try { callback(data, error); } catch (e) { console.error("[Cachetur] Callback for " + call + " failed:", e); }
+    };
 
     GM_xmlhttpRequest({
         method: "POST",
         url: "https://cachetur.no/api/" + call,
         data: "appid=" + encodeURIComponent(appId) + "&json=" + encodeURIComponent(JSON.stringify(params)),
-        withCredentials: true,
-        crossDomain: true,
         headers: {
             "Content-Type": "application/x-www-form-urlencoded"
         },
-        onload: function(data) {
-            try {
-                let response = JSON.parse(data.responseText);
-
-                if (response.error === "UNAUTHORIZED") {
-                    ctInvalidateLogin();
-                    callback("");
-                }
-
-                if (response.error.length <= 0) {
-                    callback(response.data);
-                } else {
-                    callback("");
-                }
-            } catch (e) {
-                console.warn("Failed to verify response from cachetur.no: " + e);
-                callback("");
+        timeout: CT_API_TIMEOUT_MS,
+        onload: function (res) {
+            const status = res.status || 0;
+            let response = null;
+            try { response = JSON.parse(res.responseText); } catch (e) { /* not JSON */ }
+            if (!response || typeof response !== "object" || Array.isArray(response)) {
+                finish("", { code: status === 429 ? "RATE_LIMITED" : "BAD_RESPONSE", message: "", status: status });
+                return;
             }
+            const error = typeof response.error === "string" ? response.error : "";
+            if (!error && status < 400) {
+                finish(response.data, null);
+                return;
+            }
+            if (error === "UNAUTHORIZED") ctInvalidateLogin();
+            finish("", { code: error || (status === 429 ? "RATE_LIMITED" : "HTTP_" + status), message: error, status: status });
         },
-        onerror: function() {
-            callback("");
+        onerror: function () {
+            finish("", { code: "NETWORK", message: "", status: 0 });
         },
-        ontimeout: function() {
-            callback("");
+        ontimeout: function () {
+            finish("", { code: "TIMEOUT", message: "", status: 0 });
+        },
+        onabort: function () {
+            finish("", { code: "NETWORK", message: "", status: 0 });
         }
     });
+}
+
+// A short, translated explanation of an API error (plain text).
+function ctApiErrorText(error) {
+    if (!error) return "";
+    switch (error.code) {
+        case "UNAUTHORIZED":
+            return i18next.t("menu.notloggedin");
+        case "BASIC_NOT_ALLOWED":
+            return i18next.t("errors.premium", "The Cachetur Assistant requires a premium membership on geocaching.com");
+        case "RATE_LIMITED":
+            return i18next.t("errors.ratelimited", "Too many requests to cachetur.no. Wait a moment and try again.");
+        case "INVALID":
+        case "NOTSUPPORTED":
+            return i18next.t("errors.noteditable", "The selected trip or list can't be changed. Refresh the trip list and try again.");
+        case "NETWORK":
+        case "TIMEOUT":
+            return i18next.t("errors.network", "Could not reach cachetur.no. Check your connection and try again.");
+    }
+    if (!error.message && (error.status === 0 || error.status >= 500)) {
+        return i18next.t("errors.network", "Could not reach cachetur.no. Check your connection and try again.");
+    }
+    // Other reasons: the server's own text (e.g. "Du har ikke rettigheter til dette", already in the user's language)
+    return i18next.t("errors.generic", "cachetur.no could not complete the request:") + (error.message ? " " + error.message : "");
+}
+
+// Errors worth telling the user about when a read fails (not an empty trip or list, which reads answer with an error too).
+function ctIsServiceError(error) {
+    if (!error) return false;
+    if (["UNAUTHORIZED", "BASIC_NOT_ALLOWED", "RATE_LIMITED", "INVALID", "NOTSUPPORTED", "NETWORK", "TIMEOUT"].indexOf(error.code) !== -1) return true;
+    return error.status === 0 || error.status >= 500;
+}
+
+// Shows the reason for a failed API call to the user. contextText (optional) says what failed.
+function ctNotifyApiError(error, contextText) {
+    if (!error) return;
+    const reason = ctApiErrorText(error);
+    const link = error.code === "UNAUTHORIZED" ? { href: CT_LOGIN_URL, text: i18next.t("errors.login", "Log in on cachetur.no") } : null;
+    ctNotify(contextText ? contextText + ": " + reason : reason, { type: "error", link: link });
+}
+
+// A small notice in the bottom left corner, built from text nodes (never HTML). The same text is shown only once at a time.
+const _ctNotices = new Map();
+function ctNotify(text, options) {
+    const opts = options || {};
+    if (!text || !document.body) return;
+    const key = (opts.type || "") + "\n" + text;
+    const shown = _ctNotices.get(key);
+    if (shown) {
+        shown.restart();
+        return;
+    }
+
+    let host = document.getElementById("cachetur-notices");
+    if (!host) {
+        host = document.createElement("div");
+        host.id = "cachetur-notices";
+        host.style.cssText = "position:fixed; left:16px; bottom:16px; z-index:2147483000; display:flex; flex-direction:column; gap:8px; max-width:min(420px, calc(100vw - 32px));";
+        document.body.appendChild(host);
+    }
+
+    const el = document.createElement("div");
+    el.setAttribute("role", opts.type === "error" ? "alert" : "status");
+    el.style.cssText = "position:relative; margin:0; padding:10px 34px 10px 12px; border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.3); " +
+        "font:14px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; text-align:left; color:#fff; background:" + (opts.type === "error" ? "#b42318" : "#1f7a4d") + ";";
+    const icon = document.createElement("img");
+    icon.src = "https://cachetur.no/api/img/cachetur-15.png";
+    icon.alt = "";
+    icon.style.cssText = "display:inline; width:15px; height:15px; margin:0 6px 0 0; vertical-align:-2px;";
+    el.appendChild(icon);
+    el.appendChild(document.createTextNode(text));
+    if (opts.link) {
+        el.appendChild(document.createTextNode(" "));
+        const a = document.createElement("a");
+        a.href = opts.link.href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = opts.link.text;
+        a.style.cssText = "color:#fff; font-weight:600; text-decoration:underline;";
+        el.appendChild(a);
+    }
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "✕";
+    close.setAttribute("aria-label", i18next.t("buttons.close"));
+    close.style.cssText = "position:absolute; right:6px; top:6px; margin:0; padding:2px 4px; background:none; border:0; color:#fff; cursor:pointer; font-size:14px; line-height:1;";
+    el.appendChild(close);
+
+    let timer = null;
+    const remove = function () {
+        clearTimeout(timer);
+        _ctNotices.delete(key);
+        el.remove();
+    };
+    const restart = function () {
+        clearTimeout(timer);
+        timer = setTimeout(remove, opts.type === "error" ? 12000 : 6000);
+    };
+    close.addEventListener("click", function (evt) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        remove();
+    });
+    _ctNotices.set(key, { restart: restart });
+    host.appendChild(el);
+    restart();
 }
 
 function ctInit(force) {
@@ -759,14 +880,22 @@ function ctInit(force) {
   _initialized = true;
 }
 
-function ctInitNotLoggedIn() {
+// The header when the assistant can't be used: not logged in (with a link to log in), or why not (error from user_get_current).
+function ctInitNotLoggedIn(error) {
     if (_initialized) return;
+    const notLoggedIn = !error || error.code === "UNAUTHORIZED";
+    const headerHtml = '<li id="cachetur-header"><span id="cachetur-header-text">' +
+        '<a href="' + (notLoggedIn ? CT_LOGIN_URL : 'https://cachetur.no/') + '" target="_blank" rel="noopener"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' +
+        (notLoggedIn
+            ? ctTH('menu.notloggedin') + '<br>' + ctTH('errors.login', 'Log in on cachetur.no')
+            : ctEsc(ctApiErrorText(error)) + '<br>' + ctTH('menu.deactivated')) +
+        '</a></span></li>';
         if (_ctPage === "gc_geocache" || _ctPage === "gc_bmlist" || _ctPage === "bobil") GM_addStyle("nav .wrapper { max-width: unset; } #cachetur-header { padding: 8px 1em 18px 2em; } #gc-header nav {align-items: center; box-sizing: border-box; display: flex; max-width: fit-content; min-height: 80px; overflow: visible; padding: 0 12px; position: relative !important; width: 100vw;} #cachetur-tur-valg { float:left; width: 200px; height: 24px; overflow: hidden; background: #eee; color: black; border: 1px solid #ccc; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px;  } ");
         else if (_ctPage === "gc_map_new" || _ctPage === "gc_gctour") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
         else if (_ctPage === "gc_map") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
         else if (_ctPage === "pgc_map" || _ctPage === "pgc_map2" || _ctPage === "pgc_vgps") GM_addStyle("#cachetur-header { margin-top: 7px; }");
         if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            ctPrependToHeader2('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + ctTH('menu.notloggedin') + '<br>' + ctTH('menu.deactivated') + '</span></a></li>');
+            ctPrependToHeader2(headerHtml);
             var liText = '',
                 liList = $('#ctl00_uxLoginStatus_divSignedIn li'),
                 listForRemove = [];
@@ -786,7 +915,7 @@ function ctInitNotLoggedIn() {
                 $(this).remove();
             });
         } else {
-            ctPrependToHeader('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + ctTH('menu.notloggedin') + '<br>' + ctTH('menu.deactivated') + '</span></a></li>');
+            ctPrependToHeader(headerHtml);
             var liText2 = '',
                 liList2 = $('.user-menu li'),
                 listForRemove2 = [];
@@ -1006,7 +1135,9 @@ function ctCreateTripList() {
     return;
   }
 
-  ctApiCall("planlagt_list_editable", {}, function (available) {
+  ctApiCall("planlagt_list_editable", {}, function (available, error) {
+    // No trips is an error answer too ("Ingen turer funnet"): only report real failures
+    if (ctIsServiceError(error)) ctNotifyApiError(error);
     const hasTrips = Array.isArray(available) && available.length > 0;
 
     // build the <option> list robustly
@@ -1092,7 +1223,8 @@ function ctCreateTripList() {
         const id = $tripSelector.val();
         $("#cachetur-tur-antall").text("Loading");
 
-        ctApiCall("planlagt_list_editable", {}, function (avail) {
+        ctApiCall("planlagt_list_editable", {}, function (avail, error) {
+          if (ctIsServiceError(error)) ctNotifyApiError(error);
           const ok = Array.isArray(avail) && avail.length > 0;
           let opts = ok ? avail.map(it => '<option value="' + ctEsc(it.id) + '">' + ctEsc(it.turnavn) + '</option>').join("") :
                           '<option value="" disabled selected>' + ctTH('menu.notrips', 'No trips or lists to add caches to') + '</option>';
@@ -1159,7 +1291,8 @@ function ctGetAddedCodes(id) {
             "tur": id,
             "useid": false
         },
-        function(codes) {
+        function(codes, error) {
+            if (ctIsServiceError(error)) ctNotifyApiError(error);
             if (codes.length <= 0) return;
 
             _ctCodesAdded = [];
@@ -1290,7 +1423,8 @@ function ctAddCacheMarkersToLeafletMap(id, unsafeLeafletObject) {
     ctApiCall("planlagt_get_cachecoordinates", {
             "tur": id
         },
-        function(data) {
+        function(data, error) {
+            if (ctIsServiceError(error)) ctNotifyApiError(error);
             if (unsafeWindow.cacheturCacheLayer) {
                 unsafeLeafletObject.removeLayer(unsafeWindow.cacheturCacheLayer);
             }
@@ -1667,12 +1801,13 @@ function ctInstallGcPopupWatcher() {
         ctApiCall("planlagt_add_codes", {
             tur: tur,
             code: code
-        }, function(data) {
+        }, function(data, error) {
             if (data === "Ok") {
                 _ctCodesAdded.push(code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
+                ctNotifyApiError(error);
                 if (_ctPage === "gc_geocache") {
                     img.addClass("cachetur-add-code-error");
                 } else if (_ctPage === "gc_map") {
@@ -1725,12 +1860,13 @@ function ctWatchNewMap() {
             tur: tur,
             code: code
 
-        }, function(data) {
+        }, function(data, error) {
             if (data === "Ok") {
                 _ctCodesAdded.push(code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
+                ctNotifyApiError(error);
                 if (_ctPage === "gc_geocache") {
                     img.addClass("cachetur-add-code-error");
                 } else if (_ctPage === "gc_map") {
@@ -1919,7 +2055,7 @@ function ctAddToVGPSLink(vgps) {
         const $btn = $(this);
         const code = String($btn.data("code") || "").toUpperCase();
 
-        ctApiCall("planlagt_add_codes", { tur: tur, code: code }, function (data) {
+        ctApiCall("planlagt_add_codes", { tur: tur, code: code }, function (data, error) {
           if (data === "Ok") {
             _ctCodesAdded.push(code);
             ctUpdateAddImage(true);
@@ -1928,6 +2064,7 @@ function ctAddToVGPSLink(vgps) {
             // Refresh the Cachetur header/select/count immediately (no page reload)
             try { ctCreateTripList(); } catch (e) { console.warn("[Cachetur] ctCreateTripList refresh failed:", e); }
           } else {
+            ctNotifyApiError(error);
             // Show error state on the button icon
             $btn.attr("src", "https://cachetur.no/api/img/cachetur-15-error.png");
           }
@@ -2011,7 +2148,7 @@ function ctAddToCoordInfoLink(code) {
             if ($self.data("ctaBusy")) return false;
             $self.data("ctaBusy", true);
 
-            ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function (res) {
+            ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function (res, error) {
                 // Accept both legacy "Ok" and object {ok:true}
                 const success = (res === "Ok") || (res && res.ok === true);
 
@@ -2020,6 +2157,7 @@ function ctAddToCoordInfoLink(code) {
                     ctUpdateAddImage(true);
                     $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                 } else {
+                    ctNotifyApiError(error);
                     // Keep the old visual error for gc_map (as in 3.5.1.4)
                     $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH("send"));
                 }
@@ -2083,13 +2221,14 @@ function ctAddToCoordInfoLink(code) {
         if ($self.data("ctaBusy")) return false;
         $self.data("ctaBusy", true);
 
-        ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function(res){
+        ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function(res, error){
             const success = (res === "Ok") || (res && res.ok === true);
             if (success) {
                 _ctCodesAdded.push(gc);
                 ctUpdateAddImage(true);
                 $("#cachetur-tur-antall").text(_ctCodesAdded.length);
             } else {
+                ctNotifyApiError(error);
                 // Use same error visual as gc_map/gctour
                 $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH("send"));
             }
@@ -2166,13 +2305,14 @@ function ctAddToCoordInfoLink(code) {
                 const tur = $("#cachetur-tur-valg").val();
                 const gc  = String($self.data("code") || "").toUpperCase();
 
-                ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function (res) {
+                ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function (res, error) {
                     const success = (res === "Ok") || (res && res.ok === true);
                     if (success) {
                         _ctCodesAdded.push(gc);
                         ctUpdateAddImage(true);
                         $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                     } else {
+                        ctNotifyApiError(error);
                         if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                             $self.addClass("cachetur-add-code-error").text(i18next.t("send"));
                         } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
@@ -2254,13 +2394,13 @@ function ctPGCSendVGPSSelected() {
     ctApiCall("planlagt_add_codes", {
         tur: tur,
         code: codes
-    }, function(data) {
+    }, function(data, error) {
         if (data === "Ok") {
             ctGetAddedCodes(tur);
             ctGetTripRoute(tur);
-            alert(i18next.t('vgps.sent'));
+            ctNotify(i18next.t('vgps.sent'), { type: "success" });
         } else {
-            alert(i18next.t('vgps.error'));
+            ctNotifyApiError(error, i18next.t('vgps.error'));
         }
     });
 
@@ -2367,14 +2507,13 @@ function ctListSendSelected() {
             ctApiCall("planlagt_add_codes", {
                 tur: tur,
                 code: codes
-            }, function(data) {
+            }, function(data, error) {
                 if (data === "Ok") {
                     ctGetAddedCodes(tur);
                     ctGetTripRoute(tur);
 
-                    // Create a string of names to include in the alert
-                    let namesString = names.join(", "); // Join names with a comma
-                    alert(i18next.t('vgps.sent') + ": " + namesString); // Include names in the alert
+                    // Confirm with the names of the sent caches
+                    ctNotify(i18next.t('vgps.sent') + ": " + names.join(", "), { type: "success" });
 
                     // Update the UI to reflect the sent status
                     selected.each(function() {
@@ -2385,11 +2524,11 @@ function ctListSendSelected() {
 
                         if (correspondingRow.length) {
                             correspondingRow.find(".sent-status").remove(); // Remove any existing status
-                            correspondingRow.find("td.geocache-details").append('<span class="sent-status" style="color: green;"> - Sent</span>');
+                            correspondingRow.find("td.geocache-details").append('<span class="sent-status" style="color: green;"> - ' + ctTH('sent') + '</span>');
                         }
                     });
                 } else {
-                    alert(i18next.t('vgps.error'));
+                    ctNotifyApiError(error, i18next.t('vgps.error'));
                 }
             });
 
@@ -2474,11 +2613,12 @@ function ctUpdateAddImage(codeAddedTo) {
                         const comment = prompt(i18next.t('comments.description'));
                         if (comment == null) return false; // User cancelled
 
-                        ctApiCall("planlagt_add_code_comment", { tur: tur, code: commentCode, comment: comment }, function (data) {
+                        ctApiCall("planlagt_add_code_comment", { tur: tur, code: commentCode, comment: comment }, function (data, error) {
                             if (data === "Ok" || (data && data.ok === true)) {
                                 commentImg.attr("src", "https://cachetur.no/api/img/cachetur-comment-success.png")
                                           .attr("title", i18next.t('comments.saved'));
                             } else {
+                                ctNotifyApiError(error, i18next.t('comments.error'));
                                 commentImg.attr("src", "https://cachetur.no/api/img/cachetur-comment-error.png")
                                           .attr("title", i18next.t('comments.error'));
                             }
@@ -2558,8 +2698,9 @@ function ctUpdateAddImage(codeAddedTo) {
                         const comment = prompt(i18next.t("comments.description"));
                         if (comment == null) return false; // User cancelled
 
-                        ctApiCall("planlagt_add_code_comment", { tur: tur, code: commentCode, comment: comment }, function (res) {
+                        ctApiCall("planlagt_add_code_comment", { tur: tur, code: commentCode, comment: comment }, function (res, error) {
                             const ok = (res === "Ok") || (res && res.ok === true);
+                            if (!ok) ctNotifyApiError(error, i18next.t('comments.error'));
                             $link.html(
                                 '<img src="https://cachetur.no/api/img/cachetur-comment' +
                                 (ok ? '-success' : '-error') + '.png" /> ' +
@@ -2619,8 +2760,9 @@ function ctUpdateAddImage(codeAddedTo) {
                 const comment = prompt(i18next.t("comments.description"));
                 if (comment == null) return false; // User cancelled
 
-                ctApiCall("planlagt_add_code_comment", { tur: tur, code: code, comment: comment }, function (res) {
+                ctApiCall("planlagt_add_code_comment", { tur: tur, code: code, comment: comment }, function (res, error) {
                     const ok = (res === "Ok") || (res && res.ok === true);
+                    if (!ok) ctNotifyApiError(error, i18next.t('comments.error'));
 
                     // Visual feedback depending on current GC page
                     if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
@@ -2715,7 +2857,7 @@ function ctCreatePriorityControl(img, code, priority) {
         const priorityImg = $(this);
         const priorityCode = priorityImg.data('code');
 
-        ctApiCall("planlagt_set_code_priority", { tur: tur, code: priorityCode, priority: priority }, function (data) {
+        ctApiCall("planlagt_set_code_priority", { tur: tur, code: priorityCode, priority: priority }, function (data, error) {
             if (data === "Ok") {
                 if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                     priorityImg.addClass("cachetur-set-pri-" + priority + "-success").html(ctTH('priority.saved'));
@@ -2726,6 +2868,7 @@ function ctCreatePriorityControl(img, code, priority) {
                                .attr("title", i18next.t('priority.saved'));
                 }
             } else {
+                ctNotifyApiError(error, i18next.t('priority.error'));
                 if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                     priorityImg.addClass("cachetur-set-pri-" + priority + "-error").html(ctTH('priority.error'));
                 } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {

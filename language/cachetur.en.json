@@ -36,6 +36,14 @@
     "button": "Clipboard posted to corrected."
   },
   "foundby": "Found by:",
+  "errors": {
+    "login": "Log in on cachetur.no",
+    "premium": "The Cachetur Assistant requires a premium membership on geocaching.com",
+    "ratelimited": "Too many requests to cachetur.no. Wait a moment and try again.",
+    "noteditable": "The selected trip or list can't be changed. Refresh the trip list and try again.",
+    "network": "Could not reach cachetur.no. Check your connection and try again.",
+    "generic": "cachetur.no could not complete the request:"
+  },
   "vgps": {
     "sendmarked": "Send selected to cachetur.no",
     "markfromtrip": "Mark caches in the trip",
