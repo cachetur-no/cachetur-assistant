@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 3.5.2.6
+
+Friday 27. Nov 2026 11:03
+
+- Fixed the assistant not finding the map on Project-GC maps after a change on Project-GC (route, "show caches on map" and the add-to-trip button in cache popups work again)
+
 ### Version 3.5.2.5
 
 Friday 26. Sep 2025 03:25

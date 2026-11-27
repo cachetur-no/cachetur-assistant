@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         3.5.2.5
+// @version         3.5.2.6
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -79,7 +79,7 @@ function ctBuildMarkersLayer(items) {
 // === end DRY helpers ===
 
 
-/* globals jQuery, $, waitForKeyElements, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, gm_config */
+/* globals jQuery, $, waitForKeyElements, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, exportFunction, gm_config */
 
 this.$ = this.jQuery = jQuery.noConflict(true);
 let path = window.location.pathname;
@@ -97,6 +97,17 @@ let _ctBrowseMapActiveCache = "";
 let _codenm = "";
 let settings = "";
 let optionsHtml = "";
+// Project-GC Leaflet map capture state (see ctWhenLeafletMap)
+const CT_MAP_WAIT_MS = 15000;  // how long callers wait for the PGC map before giving up
+const _ctPgcMaps = [];         // every Leaflet map instance captured on the page (main map, minimaps, ...)
+const _ctPgcMapsVia = [];      // how each of them was captured (for the support log)
+const _ctLeafletWaiters = [];  // pending ctWhenLeafletMap callbacks
+let _ctPgcSniffer = null;      // active L.Map.prototype sniffer ({proto, saved}) or null
+let _ctPgcInitHookAdded = false;
+let _ctPgcCaptureTimer = null;
+let _ctPgcCaptureDeadline = 0;
+let _ctPgcFlushTimer = null;
+let _ctPgcMapLogged = false;
 
 console.log("Starting Cacheturassistenten V. " + GM_info.script.version);
 
@@ -1382,14 +1393,20 @@ function ctGetTripRoute(id) {
         return;
     }
 
-    let unsafeLeafletObject = ctGetUnsafeLeafletObject();
-    if (unsafeLeafletObject === null) {
-        $("#cachetur-tur-fitbounds").prop('disabled', true);
-        $("#cachetur-tur-add-ct-caches").prop('disabled', true);
-        console.log("ERROR: Can't find leaflet object");
-        return;
-    }
+    // On Project-GC the map may only be captured shortly after page load, so wait for it
+    // (on all other pages ctWhenLeafletMap answers immediately, as before).
+    ctWhenLeafletMap(function (unsafeLeafletObject) {
+        if (!unsafeLeafletObject) {
+            $("#cachetur-tur-fitbounds").prop('disabled', true);
+            $("#cachetur-tur-add-ct-caches").prop('disabled', true);
+            console.log("ERROR: Can't find leaflet object");
+            return;
+        }
+        ctDrawTripRoute(id, unsafeLeafletObject);
+    });
+}
 
+function ctDrawTripRoute(id, unsafeLeafletObject) {
     if (unsafeWindow.cacheturCacheLayer) {
         unsafeLeafletObject.removeLayer(unsafeWindow.cacheturCacheLayer);
     }
@@ -1466,14 +1483,19 @@ function ctGetTripRoute(id) {
 function ctAddCacheMarkersToMap(id) {
     console.log("Attempting to fetch cache coordinates for selected trip");
 
-    let unsafeLeafletObject = ctGetUnsafeLeafletObject();
-    if (unsafeLeafletObject === null) {
-        $("#cachetur-tur-fitbounds").prop('disabled', true);
-        $("#cachetur-tur-add-ct-caches").prop('disabled', true);
-        console.log("ERROR: Can't find leaflet object");
-        return;
-    }
+    // Wait for the map on Project-GC (immediate on all other pages)
+    ctWhenLeafletMap(function (unsafeLeafletObject) {
+        if (!unsafeLeafletObject) {
+            $("#cachetur-tur-fitbounds").prop('disabled', true);
+            $("#cachetur-tur-add-ct-caches").prop('disabled', true);
+            console.log("ERROR: Can't find leaflet object");
+            return;
+        }
+        ctAddCacheMarkersToLeafletMap(id, unsafeLeafletObject);
+    });
+}
 
+function ctAddCacheMarkersToLeafletMap(id, unsafeLeafletObject) {
     ctApiCall("planlagt_get_cachecoordinates", {
             "tur": id
         },
@@ -1590,12 +1612,181 @@ function ctGetUnsafeLeafletObject() {
         "gc_map_new": () => unsafeWindow.cacheturGCMap || null,
         "gc_gctour":   () => unsafeWindow.cacheturGCMap || null,  // NY
         "bobil": () => unsafeWindow.map || null,
-        "pgc_map": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)),
-        "pgc_map2": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null))
+        // Old PGC globals first (backwards compatibility), then the map captured from Leaflet itself
+        "pgc_map": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)) || ctPgcPickMap(),
+        "pgc_map2": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)) || ctPgcPickMap()
 
     };
     const fn = resolvers[_ctPage];
     return fn ? fn() : null;
+}
+
+// --- Project-GC: capture the Leaflet map from Leaflet itself ---
+// Since Nov 2026 Project-GC keeps its map in a closure (no PGC_LiveMap / freeDraw globals), so it
+// can't be read from window. We get the instance through the page's own Leaflet (unsafeWindow.L):
+//  - L.Map.addInitHook() catches maps created after we start;
+//  - a short-lived sniffer on L.Map.prototype (fire/fireEvent/hasEventListeners, and listens for
+//    Leaflet 1.x) catches an existing map the next time it handles an event. To make that happen
+//    at once we dispatch a synthetic, non-bubbling mousemove on each .leaflet-container: Leaflet
+//    0.7 listens for it on the container (Map._initEvents -> _fireMouseEvent), which calls
+//    this.hasEventListeners('mousemove') and, only if the page listens, this.fire('mousemove').
+//    That is the least invasive event (no click/drag/zoom side effects).
+// The sniffer is removed again as soon as a map is found (or after CT_MAP_WAIT_MS).
+
+// ctWhenLeafletMap(cb): calls cb(map) once the Leaflet map is known, or cb(null) after
+// CT_MAP_WAIT_MS. Only waits on PGC map pages; elsewhere it answers immediately, as before.
+function ctWhenLeafletMap(cb) {
+    const call = function (map) {
+        try { cb(map || null); } catch (e) { console.error("[Cachetur] Leaflet map callback failed:", e); }
+    };
+    const map = ctGetUnsafeLeafletObject();
+    if (map || (_ctPage !== "pgc_map" && _ctPage !== "pgc_map2")) {
+        if (map && !_ctPgcMapLogged && (_ctPage === "pgc_map" || _ctPage === "pgc_map2")) {
+            _ctPgcMapLogged = true;
+            console.log("[Cachetur] Leaflet map found via " + (_ctPgcMaps.indexOf(map) !== -1 ? "Leaflet capture" : "PGC_LiveMap/freeDraw global"));
+        }
+        call(map);
+        return;
+    }
+    const waiter = { call: call, timer: null };
+    waiter.timer = setTimeout(function () {
+        const i = _ctLeafletWaiters.indexOf(waiter);
+        if (i !== -1) _ctLeafletWaiters.splice(i, 1);
+        call(ctGetUnsafeLeafletObject()); // null -> caller logs "ERROR: Can't find leaflet object"
+    }, CT_MAP_WAIT_MS);
+    _ctLeafletWaiters.push(waiter);
+    ctPgcStartMapCapture();
+}
+
+// Firefox content-script sandbox (Greasemonkey 4, some Firefox setups): page objects may reach us
+// as Xray wrappers that hide page-defined methods; waive them. Elsewhere this is a no-op.
+function ctPageObj(o) {
+    try { return (o && o.wrappedJSObject) ? o.wrappedJSObject : o; } catch (e) { return o; }
+}
+
+// Functions installed into page objects must be exported to the page in the Firefox sandbox.
+function ctPageFn(fn) {
+    try { if (typeof exportFunction === "function") return exportFunction(fn, unsafeWindow); } catch (e) { /* fall through */ }
+    return fn;
+}
+
+// Best captured map: still in the document, not a minimap (those live inside a map control),
+// largest container (the Live map fills the page).
+function ctPgcPickMap() {
+    let best = null, bestArea = -1;
+    for (const m of _ctPgcMaps) {
+        try {
+            const c = m._container;
+            if (!c || !c.isConnected) continue;
+            if (c.closest(".leaflet-control, .leaflet-control-container")) continue;
+            const area = (c.offsetWidth || 0) * (c.offsetHeight || 0);
+            if (area > bestArea) { best = m; bestArea = area; }
+        } catch (e) { /* ignore dead maps */ }
+    }
+    return best;
+}
+
+function ctPgcRememberMap(map, via) {
+    map = ctPageObj(map);
+    if (!map || !map._container || _ctPgcMaps.indexOf(map) !== -1) return;
+    _ctPgcMaps.push(map);
+    _ctPgcMapsVia.push(via);
+    // Let the current Leaflet call finish, then resolve (never do work inside Leaflet's own call)
+    if (!_ctPgcFlushTimer) _ctPgcFlushTimer = setTimeout(ctPgcFlush, 0);
+}
+
+function ctPgcFlush() {
+    _ctPgcFlushTimer = null;
+    if (_ctPgcSniffer) ctPgcPokeContainers(); // same pass: capture any other loaded map too, so we pick the right one
+    const map = ctPgcPickMap();
+    if (!map) return;      // e.g. only a minimap so far - keep sniffing
+    ctPgcStopMapCapture();
+    if (!_ctPgcMapLogged) {
+        _ctPgcMapLogged = true;
+        console.log("[Cachetur] Leaflet map found via " + (_ctPgcMapsVia[_ctPgcMaps.indexOf(map)] || "Leaflet capture") + " (Leaflet " + ((ctPageObj(unsafeWindow.L) || {}).version || "?") + ", " + _ctPgcMaps.length + " map(s) seen)");
+    }
+    _ctLeafletWaiters.splice(0).forEach(function (w) {
+        clearTimeout(w.timer);
+        w.call(map);
+    });
+}
+
+// Synthetic, non-bubbling mousemove in the middle of each map container (see comment above).
+function ctPgcPokeContainers() {
+    document.querySelectorAll(".leaflet-container").forEach(function (el) {
+        try {
+            const r = el.getBoundingClientRect();
+            el.dispatchEvent(new MouseEvent("mousemove", {
+                bubbles: false,
+                cancelable: true,
+                clientX: r.left + r.width / 2,
+                clientY: r.top + r.height / 2
+            }));
+        } catch (e) { /* ignore */ }
+    });
+}
+
+function ctPgcStartSniffer(PL) {
+    if (_ctPgcSniffer) return;
+    const proto = PL.Map.prototype;
+    const saved = [];
+    ["fire", "fireEvent", "hasEventListeners", "listens"].forEach(function (name) {
+        try {
+            const orig = proto[name];
+            if (typeof orig !== "function") return;
+            const own = Object.prototype.hasOwnProperty.call(proto, name);
+            proto[name] = ctPageFn(function () {
+                try { ctPgcRememberMap(this, "Leaflet event sniffer"); } catch (e) { /* never break the page */ }
+                return orig.apply(this, arguments);
+            });
+            saved.push({ name: name, orig: orig, own: own });
+        } catch (e) { /* ignore */ }
+    });
+    _ctPgcSniffer = { proto: proto, saved: saved };
+}
+
+function ctPgcStopSniffer() {
+    if (!_ctPgcSniffer) return;
+    const proto = _ctPgcSniffer.proto;
+    _ctPgcSniffer.saved.forEach(function (s) {
+        try {
+            if (s.own) proto[s.name] = s.orig;
+            else delete proto[s.name]; // was inherited (Leaflet 1.x): drop our own copy again
+        } catch (e) { /* ignore */ }
+    });
+    _ctPgcSniffer = null;
+}
+
+function ctPgcStopMapCapture() {
+    if (_ctPgcCaptureTimer) clearInterval(_ctPgcCaptureTimer);
+    _ctPgcCaptureTimer = null;
+    ctPgcStopSniffer();
+}
+
+// Start (or extend) capturing; retried every second until a map is found or CT_MAP_WAIT_MS passes.
+function ctPgcStartMapCapture() {
+    _ctPgcCaptureDeadline = Date.now() + CT_MAP_WAIT_MS;
+    if (_ctPgcCaptureTimer) return;
+    const tick = function () {
+        if (ctPgcPickMap()) { ctPgcFlush(); return; } // resolves waiters and stops capturing
+        if (Date.now() > _ctPgcCaptureDeadline) { ctPgcStopMapCapture(); return; }
+        try {
+            const PL = ctPageObj(unsafeWindow.L);
+            if (!PL || !PL.Map || !PL.Map.prototype) return; // Leaflet not loaded yet
+            if (!_ctPgcInitHookAdded && typeof PL.Map.addInitHook === "function") {
+                PL.Map.addInitHook(ctPageFn(function () {
+                    try { ctPgcRememberMap(this, "L.Map init hook"); } catch (e) { /* never break the page */ }
+                }));
+                _ctPgcInitHookAdded = true; // stays installed (cheap); catches maps created later
+            }
+            ctPgcStartSniffer(PL);
+            ctPgcPokeContainers();
+        } catch (e) {
+            console.warn("[Cachetur] Leaflet map capture failed:", e);
+        }
+    };
+    _ctPgcCaptureTimer = setInterval(tick, 1000);
+    tick();
 }
 
 function ctInitAddLinks() {
@@ -1825,7 +2016,17 @@ if ((_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") || !(path.includes("/tools
 }
     if (window.__ctPGCInitDone) return;
     const map = ctGetUnsafeLeafletObject();
-    if (!map) return;
+    if (!map) {
+        // The map may only be captured shortly after page load: run again once it is found
+        if (!window.__ctPGCInitWaiting) {
+            window.__ctPGCInitWaiting = true;
+            ctWhenLeafletMap(function (m) {
+                window.__ctPGCInitWaiting = false;
+                if (m) ctInitPGCMap();
+            });
+        }
+        return;
+    }
 
     console.log("[Cachetur] PGC init (watching data-cacheid)");
 
@@ -2362,19 +2563,21 @@ function ctPGCMarkFound() {
   // Run on both PGC Live Map and other Tools maps that use Leaflet
   if (_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") return;
 
-  const map = ctGetUnsafeLeafletObject();
-  if (!map) {
-    console.warn("[Cachetur] ctPGCMarkFound: Leaflet map not found");
-    return;
-  }
-
-  // Iterate over all layers and apply marker logic
-  map.eachLayer(function (layer) {
-    try {
-      ctPGCCheckAndMarkLayer(layer);
-    } catch (err) {
-      console.error("[Cachetur] ctPGCMarkFound: error while marking layer:", err);
+  // The map may only be captured shortly after page load, so wait for it
+  ctWhenLeafletMap(function (map) {
+    if (!map) {
+      console.warn("[Cachetur] ctPGCMarkFound: Leaflet map not found");
+      return;
     }
+
+    // Iterate over all layers and apply marker logic
+    map.eachLayer(function (layer) {
+      try {
+        ctPGCCheckAndMarkLayer(layer);
+      } catch (err) {
+        console.error("[Cachetur] ctPGCMarkFound: error while marking layer:", err);
+      }
+    });
   });
 }
 
