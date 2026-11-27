@@ -135,6 +135,7 @@ this.$ = this.jQuery = jQuery.noConflict(true);
 let _ctCacheturUser = "";
 let _ctLanguage = "";
 let _ctCodesAdded = [];
+let _ctCodesTrip = null;   // the trip _ctCodesAdded belongs to
 let _ctPage = "unknown";
 let _routeLayer = [];
 let _waypointLayer = [];
@@ -1230,13 +1231,24 @@ function ctCreateTripList() {
                           '<option value="" disabled selected>' + ctTH('menu.notrips', 'No trips or lists to add caches to') + '</option>';
 
           $tripSelector.empty().append(opts);
-          if (ok && $tripSelector.find('option[value="' + ctCss(id) + '"]').length) {
-            $tripSelector.val(id);
-            ctGetAddedCodes(id);
-            ctGetTripRoute(id);
+          if (ok) {
+            // Keep the selected trip; if it is gone, select the first one (as on first load)
+            let next = id;
+            if (!$tripSelector.find('option[value="' + ctCss(next) + '"]').length) {
+              next = $tripSelector.children("option").first().val();
+              GM_setValue("cachetur_selected_trip", next);
+            }
+            $tripSelector.val(next);
+            $("#cachetur-tur-open,#cachetur-tur-add-ct-caches").prop('disabled', false);
+            ctGetAddedCodes(next);
+            ctGetTripRoute(next);
           } else {
-            $("#cachetur-tur-open,#cachetur-tur-add-ct-caches,#cachetur-tur-fitbounds").prop('disabled', !ok);
-            $("#cachetur-tur-antall").text(ok ? "" : "0");
+            // No trips any more: forget the previous trip's codes
+            $("#cachetur-tur-open,#cachetur-tur-add-ct-caches,#cachetur-tur-fitbounds").prop('disabled', true);
+            _ctCodesAdded = [];
+            _ctCodesTrip = null;
+            ctUpdateAddImage();
+            $("#cachetur-tur-antall").text("0");
           }
           GM_setValue("cachetur_last_action", Date.now());
         });
@@ -1293,13 +1305,16 @@ function ctGetAddedCodes(id) {
         },
         function(codes, error) {
             if (ctIsServiceError(error)) ctNotifyApiError(error);
-            if (codes.length <= 0) return;
+            // Another trip was selected while this was loading: its own answer will follow
+            const $sel = $("#cachetur-tur-valg");
+            if ($sel.length && String($sel.val()) !== String(id)) return;
+            // A failed read keeps what we know about this trip; anything else replaces it. An empty trip answers
+            // with an error and no codes, so switching to it clears the previous trip's codes.
+            if (ctIsServiceError(error) && _ctCodesTrip === String(id)) return;
 
+            _ctCodesTrip = String(id);
             _ctCodesAdded = [];
-
-            codes.forEach(function(item) {
-                _ctCodesAdded.push(item);
-            });
+            if (Array.isArray(codes)) codes.forEach(ctRememberCode);
 
             ctUpdateAddImage();
             ctPGCMarkFound();
@@ -1803,7 +1818,7 @@ function ctInstallGcPopupWatcher() {
             code: code
         }, function(data, error) {
             if (data === "Ok") {
-                _ctCodesAdded.push(code);
+                ctRememberCode(code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
@@ -1862,7 +1877,7 @@ function ctWatchNewMap() {
 
         }, function(data, error) {
             if (data === "Ok") {
-                _ctCodesAdded.push(code);
+                ctRememberCode(code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
@@ -2057,7 +2072,7 @@ function ctAddToVGPSLink(vgps) {
 
         ctApiCall("planlagt_add_codes", { tur: tur, code: code }, function (data, error) {
           if (data === "Ok") {
-            _ctCodesAdded.push(code);
+            ctRememberCode(code);
             ctUpdateAddImage(true);
             $("#cachetur-tur-antall").text(_ctCodesAdded.length);
 
@@ -2153,7 +2168,7 @@ function ctAddToCoordInfoLink(code) {
                 const success = (res === "Ok") || (res && res.ok === true);
 
                 if (success) {
-                    _ctCodesAdded.push(gc);
+                    ctRememberCode(gc);
                     ctUpdateAddImage(true);
                     $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                 } else {
@@ -2224,7 +2239,7 @@ function ctAddToCoordInfoLink(code) {
         ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function(res, error){
             const success = (res === "Ok") || (res && res.ok === true);
             if (success) {
-                _ctCodesAdded.push(gc);
+                ctRememberCode(gc);
                 ctUpdateAddImage(true);
                 $("#cachetur-tur-antall").text(_ctCodesAdded.length);
             } else {
@@ -2308,7 +2323,7 @@ function ctAddToCoordInfoLink(code) {
                 ctApiCall("planlagt_add_codes", { tur: tur, code: gc }, function (res, error) {
                     const success = (res === "Ok") || (res && res.ok === true);
                     if (success) {
-                        _ctCodesAdded.push(gc);
+                        ctRememberCode(gc);
                         ctUpdateAddImage(true);
                         $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                     } else {
@@ -2884,8 +2899,14 @@ function ctCreatePriorityControl(img, code, priority) {
     });
 }
 
+// Adds a code to the selected trip's list once (adding the same cache twice must not raise the counter).
+function ctRememberCode(code) {
+    const normalized = String(code === null || code === undefined ? "" : code).trim().toUpperCase();
+    if (normalized && _ctCodesAdded.indexOf(normalized) === -1) _ctCodesAdded.push(normalized);
+}
+
 function ctCodeAlreadyAdded(code) {
-    return _ctCodesAdded.indexOf(code) > -1;
+    return _ctCodesAdded.indexOf(String(code === null || code === undefined ? "" : code).toUpperCase()) > -1;
 }
 
 function ctSetIconForCode(code) {
