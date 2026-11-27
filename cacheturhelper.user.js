@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         3.5.2.6
+// @version         3.5.2.7
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -1229,8 +1229,10 @@ function ctCreateTripList() {
       optionsHtml = '<option value="" disabled selected>' + i18next.t('menu.notrips') + '</option>';
     }
 
-    // If the select already exists in the DOM, update it
+    // If the select already exists in the DOM, update it. Remember the trip selected on this page first:
+    // re-rendering the options resets the selection.
     const $sel = $("#cachetur-tur-valg");
+    const currentTrip = $sel.length ? $sel.val() : null;
     if ($sel.length) {
       $sel.html(optionsHtml);
     }
@@ -1261,8 +1263,11 @@ function ctCreateTripList() {
         return;
       }
 
-      // initialize selected trip from storage (or first)
-      let storedTrip = GM_getValue("cachetur_selected_trip", 0);
+      // Keep the trip already selected on this page (a refresh, e.g. right after adding a cache). The stored value
+      // is shared by all tabs, so another tab may have changed it; only use it on first load (or first option).
+      let storedTrip = (currentTrip && $tripSelector.find('option[value="'+currentTrip+'"]').length)
+        ? currentTrip
+        : GM_getValue("cachetur_selected_trip", 0);
       if ($tripSelector.find('option[value="'+storedTrip+'"]').length === 0) {
         storedTrip = $tripSelector.children("option").first().val() || 0;
         GM_setValue("cachetur_selected_trip", storedTrip);

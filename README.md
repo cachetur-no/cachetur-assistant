@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 3.5.2.7
+
+Friday 27. Nov 2026 11:45
+
+- Fixed a cache added from a map popup looking as if it was not added (the priority buttons disappeared again) when the selected trip was changed in another tab; the selected trip is now kept when the trip list refreshes
+
 ### Version 3.5.2.6
 
 Friday 27. Nov 2026 11:03
