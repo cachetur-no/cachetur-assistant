@@ -13,6 +13,20 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.0
+
+Friday 27. Nov 2026 11:58
+
+- Settings are now on/off entries in your userscript manager's menu (in Tampermonkey: click the extension icon); your earlier choices are kept. The old settings dialog is gone
+- When something fails you now get a short message saying why: not logged in on cachetur.no (with a link to log in), premium membership on geocaching.com required, too many requests, the trip or list can't be changed, or cachetur.no can't be reached. The header also says why the assistant is off
+- Sending selected caches from Project-GC vGPS or a bookmark list shows a message instead of a pop-up
+- Switching to a trip or list without caches no longer shows the previous trip's caches as added, and adding the same cache twice no longer raises the count
+- Trip names, waypoint names, names under "Found by" and list names from cachetur.no are now always shown as plain text on geocaching.com and Project-GC
+- Only your own language (and English) is loaded, and a language file that fails no longer floods cachetur.no with requests
+- The assistant checks for new versions at most once a day, and updates are downloaded from raw.githubusercontent.com
+- The D/T information is fetched over https and no longer shown twice on cache pages
+- Uses jQuery 3.7.1; all external libraries are pinned with integrity hashes, and a lot of unused code is removed
+
 ### Version 3.5.2.7
 
 Friday 27. Nov 2026 11:45
