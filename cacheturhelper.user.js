@@ -8,23 +8,16 @@
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
 // @match           https://www.geocaching.com/play/map*
-// @match           http://www.geocaching.com/play/map*
 // @match           https://www.geocaching.com/map/*
-// @match           http://www.geocaching.com/map/*
 // @match           https://www.geocaching.com/live/play/map*
-// @match           http://www.geocaching.com/live/play/map*
 // @match           https://www.geocaching.com/geocache/*
-// @match           http://www.geocaching.com/geocache/*
 // @match           https://www.geocaching.com/seek/cache_details.aspx*
 // @match           https://www.geocaching.com/plan/*
 // @match           https://www.geocaching.com/play/geotours*
-// @match           http://project-gc.com/*
 // @match           https://project-gc.com/*
-// @match           http*://cachetur.no/bobilplasser
+// @match           https://cachetur.no/bobilplasser
 // @connect         cachetur.no
-// @connect         cachetur.net
 // @connect         raw.githubusercontent.com
-// @connect         github.com
 // @connect         self
 // @grant           GM_xmlhttpRequest
 // @grant           GM_info
@@ -174,8 +167,8 @@ function ctDetectPage() {
   if (host === "geocaching.com" || host === "www.geocaching.com") {
     if (path.includes("/seek/") || path.includes("/geocache/")) return "gc_geocache";
     if (path.includes("/plan/lists") || path.includes("/plan/")) return "gc_bmlist";
-    if (path === "/map" || path.includes("/map/")) return "gc_map";
     if (path.includes("/live/play/map") || path.includes("/play/map")) return "gc_map_new";
+    if (path === "/map" || path.includes("/map/")) return "gc_map";
     if (path.includes("/play/geotours")) return "gc_gctour";
   }
 
@@ -3047,16 +3040,16 @@ function tvinfo(){
 
 GM_xmlhttpRequest({
     method: "GET",
-    url: "http://www.geocaching.com/my/statistics.aspx",
+    url: "https://www.geocaching.com/my/statistics.aspx",
     onload: function(response) {
-	obj = $.parseHTML(response.responseText);
+	const obj = $.parseHTML(response.responseText);
         resultDifficultyTerrainCaches = $(obj).find("#DifficultyTerrainCaches");
 
-        D = $("#ctl00_ContentBody_uxLegendScale").html();
+        let D = $("#ctl00_ContentBody_uxLegendScale").html();
         D = D.substring(D.indexOf("stars/stars")+11,D.indexOf(".gif"));
         D = D.replace("_",".");
 
-        T = $("#ctl00_ContentBody_Localize12").html();
+        let T = $("#ctl00_ContentBody_Localize12").html();
         T = T.substring(T.indexOf("stars/stars")+11,T.indexOf(".gif"));
         T = T.replace("_",".");
 
@@ -3082,9 +3075,9 @@ $attributes[0].dataset.ctDt = "1";
 var resultDifficultyTerrainCaches = "";
 GM_xmlhttpRequest({
     method: "GET",
-    url: "http://www.geocaching.com/my/statistics.aspx",
+    url: "https://www.geocaching.com/my/statistics.aspx",
     onload: function(response) {
-	obj = $.parseHTML(response.responseText);
+	const obj = $.parseHTML(response.responseText);
         resultDifficultyTerrainCaches = $(obj).find("#DifficultyTerrainCaches");
        var D = document.querySelectorAll(".attribute-val")[0].innerHTML;
          D = D.replace(",",".");
@@ -3122,18 +3115,18 @@ GM_xmlhttpRequest({
 var resultDifficultyTerrainCaches = "";
 GM_xmlhttpRequest({
     method: "GET",
-    url: "http://www.geocaching.com/my/statistics.aspx",
+    url: "https://www.geocaching.com/my/statistics.aspx",
     onload: function(response) {
-	obj = $.parseHTML(response.responseText);
+	const obj = $.parseHTML(response.responseText);
         resultDifficultyTerrainCaches = $(obj).find("#DifficultyTerrainCaches");
 
-        D = document.querySelectorAll("DD")[1].innerHTML
+        let D = document.querySelectorAll("DD")[1].innerHTML;
 
         D = D.substring(D.indexOf("stars/stars")+11,D.indexOf(".gif"));
 
         D = D.replace("_",".");
 
-        T = document.querySelectorAll("DD")[4].innerHTML
+        let T = document.querySelectorAll("DD")[4].innerHTML;
 
         T = T.substring(T.indexOf("stars/stars")+11,T.indexOf(".gif"));
 

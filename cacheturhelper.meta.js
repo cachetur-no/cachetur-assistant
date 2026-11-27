@@ -8,23 +8,16 @@
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
 // @match           https://www.geocaching.com/play/map*
-// @match           http://www.geocaching.com/play/map*
 // @match           https://www.geocaching.com/map/*
-// @match           http://www.geocaching.com/map/*
 // @match           https://www.geocaching.com/live/play/map*
-// @match           http://www.geocaching.com/live/play/map*
 // @match           https://www.geocaching.com/geocache/*
-// @match           http://www.geocaching.com/geocache/*
 // @match           https://www.geocaching.com/seek/cache_details.aspx*
 // @match           https://www.geocaching.com/plan/*
 // @match           https://www.geocaching.com/play/geotours*
-// @match           http://project-gc.com/*
 // @match           https://project-gc.com/*
-// @match           http*://cachetur.no/bobilplasser
+// @match           https://cachetur.no/bobilplasser
 // @connect         cachetur.no
-// @connect         cachetur.net
 // @connect         raw.githubusercontent.com
-// @connect         github.com
 // @connect         self
 // @grant           GM_xmlhttpRequest
 // @grant           GM_info
