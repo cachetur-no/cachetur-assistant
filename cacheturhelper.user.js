@@ -47,8 +47,6 @@
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues
 // ==/UserScript==
 
-// === DRY helpers injected by refactor (phase 1) ===
-
 function ctInsert(data, $target, mode) {
     try {
         if ($target && typeof $target[mode] === 'function') {
@@ -59,31 +57,9 @@ function ctInsert(data, $target, mode) {
     }
 }
 
-function ctIsGoogleMapsActive() {
-    return !!(document.querySelector("script[src*='//maps.googleapis.com/']") ||
-              document.querySelector("script[src*='maps.googleapis.com/maps-api-v3']") ||
-              document.querySelector("script[src*='maps.googleapis.com/maps-api-v3.js']"));
-}
-
-// Optional marker helpers (not automatically wired to avoid regressions)
-function ctBuildDivIcon(html, className) {
-    if (typeof L === 'undefined' || !L.divIcon) return null;
-    return L.divIcon({ html: html, className: className || '' });
-}
-
-function ctBuildMarkersLayer(items) {
-    if (!Array.isArray(items) || typeof L === 'undefined') return null;
-    const markers = items.map(it => L.marker(it.latlng, { icon: it.icon }).bindPopup(it.popup || ""));
-    return L.layerGroup(markers);
-}
-// === end DRY helpers ===
-
-
 /* globals jQuery, $, waitForKeyElements, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, exportFunction, gm_config */
 
 this.$ = this.jQuery = jQuery.noConflict(true);
-let path = window.location.pathname;
-let _ctLastCount = 0;
 let _ctCacheturUser = "";
 let _ctLanguage = "";
 let _ctCodesAdded = [];
@@ -94,8 +70,6 @@ let _cacheLayer = [];
 let _initialized = false;
 let _ctNewMapActiveCache = "";
 let _ctBrowseMapActiveCache = "";
-let _codenm = "";
-let settings = "";
 let optionsHtml = "";
 // Project-GC Leaflet map capture state (see ctWhenLeafletMap)
 const CT_MAP_WAIT_MS = 15000;  // how long callers wait for the PGC map before giving up
@@ -111,9 +85,6 @@ let _ctPgcMapLogged = false;
 
 console.log("Starting Cacheturassistenten V. " + GM_info.script.version);
 
-let pathname = window.location.pathname;
-let domain = document.domain;
-let href = window.location.href;
 
 // --- page detection ---
 
@@ -134,7 +105,6 @@ function ctDetectPage() {
   // cachetur.no (all subdomains)
   if (host.endsWith("cachetur.no")) {
     if (/^\/bobilplasser\/?/.test(path)) return "bobil";
-    if (/^\/fellestur\/?/.test(path))    return "fellestur";
   }
 
   // Project-GC (with/without www) – case-insensitive
@@ -646,18 +616,9 @@ function ctStart() {
 
 function ctPreInit() {
     console.log("Continuing init of Cacheturassistenten");
-    if (_ctPage !== "pgc_map" && _ctPage !== "pgc_map2" && _ctPage !== "pgc_vgps" && _ctPage !== "bobil" && _ctPage !== "gc_map_new" && _ctPage !== "gc_gctour" && _ctPage !== "gc_map_live" && _ctPage !== "gc_map" && _ctPage !== "gc_geocache" && _ctPage !== "gc_bmlist" && $(".logged-in-user").length < 1) {
-        $(document).bind("DOMSubtreeModified.cachetur-init", function() {
-            if ($(".profile-panel.detailed").length > 0) {
-                $(document).unbind("DOMSubtreeModified.cachetur-init");
-                ctCheckLogin();
-            }
-        });
-    } else if (_ctPage === "gc_map_new" || _ctPage === "gc_gctour" || _ctPage === "gc_map_live") {
-        ctCheckLogin();
-    } else {
-        ctCheckLogin();
-    }
+    // Pages without a handler (e.g. other Project-GC pages) get nothing, so don't call the API there.
+    if (_ctPage === "unknown") return;
+    ctCheckLogin();
 }
 
 
@@ -740,7 +701,7 @@ function ctInit(force) {
 function ctInitNotLoggedIn() {
     if (_initialized) return;
         if (_ctPage === "gc_geocache" || _ctPage === "gc_bmlist" || _ctPage === "bobil") GM_addStyle("nav .wrapper { max-width: unset; } #cachetur-header { padding: 8px 1em 18px 2em; } #gc-header nav {align-items: center; box-sizing: border-box; display: flex; max-width: fit-content; min-height: 80px; overflow: visible; padding: 0 12px; position: relative !important; width: 100vw;} #cachetur-tur-valg { float:left; width: 200px; height: 24px; overflow: hidden; background: #eee; color: black; border: 1px solid #ccc; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px;  } ");
-        else if (_ctPage === "gc_map_new" || _ctPage === "gc_gctour" || _ctPage === "gc_map_live") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
+        else if (_ctPage === "gc_map_new" || _ctPage === "gc_gctour") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
         else if (_ctPage === "gc_map") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
         else if (_ctPage === "pgc_map" || _ctPage === "pgc_map2" || _ctPage === "pgc_vgps") GM_addStyle("#cachetur-header { margin-top: 7px; }");
         if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
@@ -796,7 +757,7 @@ function ctInitInactive() {
         console.log("Assistant not being actively used, disabling");
         if (_ctPage === "gc_geocache" || _ctPage === "gc_bmlist" || _ctPage === "bobil") GM_addStyle("nav .wrapper { max-width: unset; } #gc-header {background-color: #02874d; color: white; font-size: 16px; height: fit-content; width: 100%;} .player-profile {width: fit-content;} #gc-header nav {align-items: center; height: fit-content; box-sizing: border-box; display: flex; max-width: fit-content; min-height: 80px; overflow: visible; padding: 0 12px; position: relative !important; width: 100vw;} #cachetur-header { padding: 8px 1em 22px 2em; } #cachetur-tur-valg { float:left; width: 200px; height: 24px; overflow: hidden; background: #eee; color: black; border: 1px solid #ccc; } #cachetur-header-text { padding-right: 3px; float:left;  } ");
         else if (_ctPage === "gc_map") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #gc-header {background-color: #02874d; color: white; font-size: 16px; height: fit-content; width: 100%;} .player-profile {width: fit-content;} #cachetur-header-text { padding-right: 3px; float:left; }");
-        else if (_ctPage === "gc_map_new"  || _ctPage === "gc_gctour" || _ctPage === "gc_map_live") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #gc-header {background-color: #02874d; color: white; font-size: 16px; height: fit-content; width: 100%;} .player-profile {width: fit-content;} #cachetur-header-text { padding-right: 3px; float:left; }");
+        else if (_ctPage === "gc_map_new"  || _ctPage === "gc_gctour") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #gc-header {background-color: #02874d; color: white; font-size: 16px; height: fit-content; width: 100%;} .player-profile {width: fit-content;} #cachetur-header-text { padding-right: 3px; float:left; }");
         else if (_ctPage === "pgc_map" || _ctPage === "pgc_map2" || _ctPage === "pgc_vgps") GM_addStyle("#cachetur-header { margin-top: 12px; }");
 
         if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
@@ -824,203 +785,9 @@ function ctInitInactive() {
 
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 0) Mark the <body> with the current page type (call once early during init)
-// ─────────────────────────────────────────────────────────────────────────────
-function ctMarkPageOnBody() {
-  try { document.body.classList.add('ct-page-' + _ctPage); } catch (_) {}
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 1) Give the header a page-specific class
-// ─────────────────────────────────────────────────────────────────────────────
-function ctHeaderClass() {
-  if (_ctPage === 'pgc_map' || _ctPage === "pgc_map2" || _ctPage === 'pgc_vgps') return 'ct-pgc';
-  if (_ctPage === 'gc_gctour') return 'ct-gctour';
-  if (_ctPage === 'gc_map_new' || _ctPage === 'gc_map_live' || _ctPage === 'gc_bmlist') return 'ct-gc-react';
-  if (_ctPage === 'gc_geocache' || _ctPage === 'gc_map') return 'ct-gc-classic';
-  if (_ctPage === 'bobil') return 'ct-cachetur';
-  return 'ct-default';
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2) Build the header HTML (use this when you inject the header)
-// ─────────────────────────────────────────────────────────────────────────────
-function ctBuildHeaderHtml(optionsHtml) {
-  return '' +
-  '<li id="cachetur-header" class="' + ctHeaderClass() + '">' +
-  '  <span id="cachetur-header-text">' +
-  '    <img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" ' +
-  '         title="' + i18next.t('menu.loggedinas') + ' ' + _ctCacheturUser + '"/> ' +
-           i18next.t('menu.addto') +
-  '  </span>' +
-  '  <select id="cachetur-tur-valg">' + optionsHtml + '</select>' +
-  '  <button id="cachetur-tur-open" class="cachetur-menu-button" type="button" ' +
-  '          title="' + i18next.t('menu.opentrip') + '"><img src="https://cachetur.no/api/img/arrow.png" style="height:16px;"/></button>' +
-  '  <button id="cachetur-tur-refresh" type="button" class="cachetur-menu-button" ' +
-  '          title="' + i18next.t('menu.refresh') + '"><img src="https://cachetur.no/api/img/refresh.png" style="height:16px;"/></button>' +
-  '  <button id="cachetur-tur-add-ct-caches" type="button" class="cachetur-menu-button" ' +
-  '          title="' + i18next.t('menu.showonmap') + '"><img src="https://cachetur.no/api/img/map.png" style="height:16px;"/></button>' +
-  '  <button id="cachetur-tur-fitbounds" class="cachetur-menu-button" type="button" ' +
-  '          title="' + i18next.t('menu.fitroute') + '"><img src="https://cachetur.no/api/img/zoom.png" style="height:16px;"/></button>' +
-  '  <span id="cachetur-tur-antall-container">(<span id="cachetur-tur-antall"></span>)</span>' +
-  '</li>';
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 3) Apply theme class to the injected header (call after you insert headerHtml)
-// ─────────────────────────────────────────────────────────────────────────────
-function ctApplyHeaderTheme() {
-  const klass = ctHeaderClass();
-  const $el = $('#cachetur-header');
-  if (!$el.length) return;
-  const base = ($el.attr('class') || '')
-    .split(/\s+/)
-    .filter(n => n && !/^ct-/.test(n));
-  $el.attr('class', base.concat(klass).join(' '));
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 4) Install all header styles once (call once during init)
-// ─────────────────────────────────────────────────────────────────────────────
-function ctInstallHeaderStylesOnce() {
-  if (window.__ctHeaderCssLoaded) return;
-  window.__ctHeaderCssLoaded = true;
-
-  GM_addStyle(`
-    /* ================= Base (applies everywhere) ================= */
-    #cachetur-header{
-      display:flex; align-items:center; gap:8px;
-      position:relative; z-index:1050; /* keep <select> above the navbar */
-    }
-    #cachetur-header img[alt="cachetur.no"]{
-      height:20px; margin-right:4px; vertical-align:middle;
-    }
-    #cachetur-header .cachetur-menu-button{
-      display:inline-flex; align-items:center; justify-content:center;
-      height:28px; width:28px; padding:0; line-height:0;
-      border-radius:14px; border:1px solid transparent;
-      background:transparent; cursor:pointer;
-    }
-    #cachetur-header .cachetur-menu-button img{
-      display:block; width:16px; height:16px;
-    }
-    #cachetur-tur-valg{
-      min-width:240px; max-width:45vw;
-      height:32px; line-height:32px; padding:0 8px;
-      background:#fff; color:#4a4a4a; border:1px solid rgba(0,0,0,.15);
-      appearance:auto; -webkit-appearance:auto; overflow:visible;
-      border-radius:6px;
-    }
-    #cachetur-tur-antall-container{ margin-left:4px; font-weight:600 }
-
-    /* Don't clip dropdowns in the top bars (GC & PGC) */
-    #gc-header, #gc-header nav, .user-menu, .header-top,
-    #pgc-navbar-body, #pgcMainMenu, #pgcMainMenu .navbar, #pgcMainMenu .navbar-nav {
-      overflow: visible !important;
-    }
-
-    /* ================= Project-GC (Bootstrap-like navbar) ================= */
-    #cachetur-header.ct-pgc{
-      font-family: var(--bs-font-sans-serif) !important;
-      color: var(--bs-body-color);
-      padding: .25rem 0;
-      gap: .375rem;
-      font-size: .875rem;
-    }
-    #cachetur-header.ct-pgc #cachetur-tur-valg{
-      min-width:200px;
-      height:28px; line-height:28px; padding:0 .5rem;
-      background: var(--bs-white);
-      color: var(--bs-body-color);
-      border: 1px solid var(--bs-border-color);
-      border-radius: .25rem;
-    }
-    #cachetur-header.ct-pgc .cachetur-menu-button{
-      height:10px; width:10px; line-height:0;
-      border: 1px solid var(--bs-border-color);
-      border-radius: .25rem;
-      background: var(--bs-light-bg-subtle);
-      box-shadow: none;
-    }
-    #cachetur-header.ct-pgc .cachetur-menu-button:hover{
-      background: var(--bs-gray-200);
-      border-color: var(--bs-gray-400);
-    }
-    #cachetur-header.ct-pgc .cachetur-menu-button img{
-      width:10px; height:10px;
-    }
-
-    /* ================= GC React pages (map_new, map_live, bmlist) ================= */
-    #cachetur-header.ct-gc-react{ color:#fff; padding:8px 0 }
-    #cachetur-header.ct-gc-react #cachetur-tur-valg{ min-width:260px }
-    #cachetur-header.ct-gc-react .cachetur-menu-button{
-      background: rgba(255,255,255,.08);
-      border-color: rgba(255,255,255,.25);
-    }
-    #cachetur-header.ct-gc-react .cachetur-menu-button:hover{
-      background: rgba(255,255,255,.18);
-      border-color: rgba(255,255,255,.45);
-    }
-
-    /* ================= GC classic (gc_map, gc_geocache) ================= */
-    #cachetur-header.ct-gc-classic{ color:#fff; padding:8px 0 }
-    #cachetur-header.ct-gc-classic #cachetur-tur-valg{ min-width:220px }
-    #cachetur-header.ct-gc-classic .cachetur-menu-button{
-      background: rgba(255,255,255,.08);
-      border-color: rgba(255,255,255,.25);
-    }
-    #cachetur-header.ct-gc-classic .cachetur-menu-button:hover{
-      background: rgba(255,255,255,.18);
-      border-color: rgba(255,255,255,.45);
-    }
-
-    /* ================= GC GeoTours ================= */
-    #cachetur-header.ct-gctour{ color:#fff; padding:8px 0 }
-    #cachetur-header.ct-gctour #cachetur-tur-valg{ min-width:260px }
-    #cachetur-header.ct-gctour .cachetur-menu-button{
-      background: rgba(255,255,255,.08);
-      border-color: rgba(255,255,255,.25);
-    }
-    #cachetur-header.ct-gctour .cachetur-menu-button:hover{
-      background: rgba(255,255,255,.18);
-      border-color: rgba(255,255,255,.45);
-    }
-
-    /* ================= cachetur.no (bobil) ================= */
-    #cachetur-header.ct-cachetur{ color:#333; padding:8px 0 }
-    #cachetur-header.ct-cachetur .cachetur-menu-button{
-      background:#eee; border-color:rgba(0,0,0,.1);
-    }
-    #cachetur-header.ct-cachetur .cachetur-menu-button:hover{
-      background:#e2e2e2; border-color:rgba(0,0,0,.2);
-    }
-
-    /* ================= Page-specific exceptions ================= */
-    body.ct-page-gc_bmlist #cachetur-tur-fitbounds,
-    body.ct-page-gc_bmlist #cachetur-tur-add-ct-caches { display:none; }
-
-    /* Widen the nav area & trip dropdown specifically on gc_geocache and gc_gctour */
-    body.ct-page-gc_geocache #gc-header nav,
-    body.ct-page-gc_gctour  #gc-header nav {
-      max-width: none !important;
-      width: 100vw !important;
-    }
-    body.ct-page-gc_geocache #gc-header .user-menu,
-    body.ct-page-gc_gctour  #gc-header .user-menu { flex-wrap: nowrap !important; }
-    body.ct-page-gc_geocache #cachetur-header #cachetur-tur-valg,
-    body.ct-page-gc_gctour  #cachetur-header #cachetur-tur-valg {
-      min-width:320px !important;
-      width: clamp(320px, 32vw, 520px) !important;
-      height: 28px !important;
-    }
-  `);
-}
-
 
 function ctPrependToHeader(data) {
   console.log("Injecting cachetur.no in menu");
-  waitForKeyElements("div.user-menu");
   $(".hamburger--squeeze").remove();
 
   let header = null;
@@ -1034,7 +801,6 @@ function ctPrependToHeader(data) {
 
   if (header && header.length) {
     ctInsert(data, header, 'prepend');
-    ctApplyHeaderTheme(); // <— legger på riktig tema-klasse
   }
 }
 
@@ -1169,40 +935,6 @@ function ctPrependToHeader2(data) {
       `);
     }
   }
-
-  // Apply current theme/colors for Cachetur header content (existing helper)
-  ctApplyHeaderTheme();
-}
-
-function ctPrependTouser(data) {
-
-    let header;
-    if (_ctPage === "gc_map" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live" || _ctPage === "gc_gctour" || _ctPage === "gc_bmlist" || _ctPage === "gc_geocache") header = $('span.username');
-
-    if (header) {
-        ctInsert(data, header, 'append');
-        waitForKeyElements("#pgc", function() {
-            $("#cachetur-header1").remove();
-            $("#cachetur-header1").remove();
-
-        });
-    }
-
-}
-
-function ctPrependTousergclh(data) {
-
-    let header;
-    if (_ctPage === "gc_map" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live" || _ctPage === "gc_gctour" || _ctPage === "gc_bmlist" || _ctPage === "gc_geocache") header = $('.user-name');
-
-    if (header) {
-        ctInsert(data, header, 'append');
-        waitForKeyElements("#pgc_gclh", function() {
-            $("#cachetur-header2").remove();
-
-        });
-    }
-
 }
 
 function ctCreateTripList() {
@@ -1213,10 +945,7 @@ function ctCreateTripList() {
     return;
   }
 
-  // give body a page class for possible special exceptions in CSS
-  document.body.classList.add('ct-page-' + _ctPage);
-
-  ctApiCall("planlagt_list_editable", { includetemplates: "true" }, function (available) {
+  ctApiCall("planlagt_list_editable", {}, function (available) {
     const hasTrips = Array.isArray(available) && available.length > 0;
 
     // build the <option> list robustly
@@ -1294,7 +1023,6 @@ function ctCreateTripList() {
         const selected = $tripSelector.val();
         let url = "https://cachetur.no/";
         if (selected.endsWith("L")) url += "liste/" + selected.slice(0, -1);
-        else if (selected.endsWith("T")) url += "template/" + selected.slice(0, -1);
         else url += "fellestur/" + selected;
         GM_openInTab(url);
       });
@@ -1303,7 +1031,7 @@ function ctCreateTripList() {
         const id = $tripSelector.val();
         $("#cachetur-tur-antall").text("Loading");
 
-        ctApiCall("planlagt_list_editable", { includetemplates: "true" }, function (avail) {
+        ctApiCall("planlagt_list_editable", {}, function (avail) {
           const ok = Array.isArray(avail) && avail.length > 0;
           let opts = ok ? avail.map(it => '<option value="'+it.id+'">'+it.turnavn+'</option>').join("") :
                           '<option value="" disabled selected>' + i18next.t('menu.notrips') + '</option>';
@@ -1331,7 +1059,7 @@ function ctCreateTripList() {
         if (map && unsafeWindow.cacheturRouteLayer) {
           map.fitBounds(unsafeWindow.cacheturRouteLayer.getBounds());
         }
-        if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+        if (_ctPage === "gc_map_new") {
           $("#clear-map-control").trigger("click");
         }
       });
@@ -1346,16 +1074,13 @@ function ctCreateTripList() {
       const useOldTopbar = ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]);
       if (useOldTopbar) ctPrependToHeader2(headerHtml);
       else ctPrependToHeader(headerHtml);
-
-      // add the correct theme class
-      ctApplyHeaderTheme();
       bindHeaderEvents();
     }
 
     injectHeaderOnce();
 
     // Re-inject on SPA updates (map_new/geotours/live)
-    if (["gc_gctour","gc_map_new","gc_map_live"].includes(_ctPage) && !window.__cacheturHeaderWatcher) {
+    if (["gc_gctour","gc_map_new"].includes(_ctPage) && !window.__cacheturHeaderWatcher) {
       window.__cacheturHeaderWatcher = true;
       const mo = new MutationObserver(function () {
         if (_ctCacheturUser && !document.getElementById("cachetur-header")) {
@@ -1553,7 +1278,7 @@ function ctGetPublicLists(cache) {
             let alternate = false;
             let listHtml = '<div class="CacheDetailNavigationWidget"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><ul class="BookmarkList">';
             data.forEach(function(list) {
-                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'triptemplate' ? 'tur' : (list.source === 'trip' ? 'fellestur' : 'liste')) + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
+                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
                 alternate = !alternate;
                 listHtml = listHtml + listElement;
             });
@@ -1577,31 +1302,7 @@ function ctGetPublicLists_gc_map_new(cache) {
             let alternate = false;
             let listHtml = '<div class="cachetur-controls-container"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><h5>' + i18next.t('lists.in') + '</h5>';
             data.forEach(function(list) {
-                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'triptemplate' ? 'tur' : (list.source === 'trip' ? 'fellestur' : 'liste')) + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
-                alternate = !alternate;
-                listHtml = listHtml + listElement;
-            });
-            listHtml = listHtml + '</ul></div></div>';
-
-            $('.cache-preview-action-menu').prepend(listHtml);
-        });
-}
-
-function ctGetPublicLists_gc_map_live(cache) {
-    ctApiCall("cache_get_lists", {
-            "code": cache
-        },
-        function(data) {
-            if (data.length <= 0) {
-                console.log("Couldn't find any lists or trip templates for the given cache");
-                return;
-            }
-
-            console.log("Injecting list of lists to geocache ");
-            let alternate = false;
-            let listHtml = '<div class="cachetur-controls-container"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><h5>' + i18next.t('lists.in') + '</h5>';
-            data.forEach(function(list) {
-                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'triptemplate' ? 'tur' : (list.source === 'trip' ? 'fellestur' : 'liste')) + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
+                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
                 alternate = !alternate;
                 listHtml = listHtml + listElement;
             });
@@ -1830,36 +1531,7 @@ function ctInitAddLinks() {
       break;
 
     case "gc_map_new":
-      if (document.querySelector("script async[src*='maps.googleapis.com/maps-api-v3']")) {
-        console.log("google map");
-        waitForKeyElements("#clear-map-control", function () {
-          $(".map-container").append(
-            '<large style="color:red; position:absolute; top:62px; right:25px;">' +
-              i18next.t("alerts.google") +
-            "</large>"
-          );
-        });
-        tvinfostart();
-        break;
-      }
-      if (!document.querySelector("primary log-geocache")) ctWatchNewMap();
-      break;
-
-    case "gc_map_live":
-      if (document.querySelector("script async[src*='maps.googleapis.com/maps-api-v3']")) {
-        console.log("google map");
-        waitForKeyElements("#clear-map-control", function () {
-          $(".map-container").append(
-            '<large style="color:red; position:absolute; top:62px; right:25px;">' +
-              i18next.t("alerts.google") +
-            "</large>"
-          );
-        });
-
-        tvinfostart();
-        break;
-      }
-      if (!document.querySelector("primary log-geocache")) ctWatchNewMap();
+      ctWatchNewMap();
       break;
 
    case "pgc_map":
@@ -2407,18 +2079,6 @@ function ctAddToCoordInfoLink(code) {
         tvinfostart();
         ctUpdateAddImage();
 
-    } else if (_ctPage === "gc_map_live") {
-        // Live map (unchanged)
-        $(".cache-preview-action-menu").prepend(
-            '<br><ul id="cachetur-controls-container"><li>' +
-            '<img src="https://cachetur.no/api/img/cachetur-15.png" />' +
-            '<a href class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '"> ' +
-            i18next.t("send") + '</a></li></ul>'
-        );
-        ctGetPublicLists_gc_map_live(gcCode);
-        tvinfostart();
-        ctUpdateAddImage();
-
     } else {
         // Fallback (unchanged)
         const img =
@@ -2452,7 +2112,7 @@ function ctAddToCoordInfoLink(code) {
                         ctUpdateAddImage(true);
                         $("#cachetur-tur-antall").html(_ctCodesAdded.length);
                     } else {
-                        if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+                        if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                             $self.addClass("cachetur-add-code-error").text(i18next.t("send"));
                         } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                             $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t("send"));
@@ -2772,12 +2432,10 @@ function ctUpdateAddImage(codeAddedTo) {
                     });
                 }
 
-                // Priority icons only for non-template trips (ID NOT ending with 'T')
-                if (!$("#cachetur-tur-valg").val().endsWith('T')) {
-                    if (toolbar.find('.cachetur-set-pri-1[data-code="' + code + '"]').length === 0) ctCreatePriorityControl(img, code, 1);
-                    if (toolbar.find('.cachetur-set-pri-2[data-code="' + code + '"]').length === 0) ctCreatePriorityControl(img, code, 2);
-                    if (toolbar.find('.cachetur-set-pri-3[data-code="' + code + '"]').length === 0) ctCreatePriorityControl(img, code, 3);
-                }
+                // Priority icons (ctCreatePriorityControl skips the ones already there)
+                ctCreatePriorityControl(img, code, 1);
+                ctCreatePriorityControl(img, code, 2);
+                ctCreatePriorityControl(img, code, 3);
             } else {
                 // Not added → keep only the send icon inside the toolbar on PGC
                 const toolbarParent = img.parent();
@@ -2793,7 +2451,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 img.removeClass("cachetur-add-code-error");
                 img.addClass("cachetur-add-code-success");
                 img.html(i18next.t('sent'));
-            } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+            } else if (_ctPage === "gc_map_new") {
                 img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + i18next.t('sent'));
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                 img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + i18next.t('sent'));
@@ -2812,23 +2470,19 @@ function ctUpdateAddImage(codeAddedTo) {
                     li.append(commentControl);
                     $("#cachetur-controls-container").append(li);
                 }
-                if (!$("#cachetur-tur-valg").val().endsWith('T')) {
-                    ctCreatePriorityControl(img, code, 1);
-                    ctCreatePriorityControl(img, code, 2);
-                    ctCreatePriorityControl(img, code, 3);
-                }
-            } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+                ctCreatePriorityControl(img, code, 1);
+                ctCreatePriorityControl(img, code, 2);
+                ctCreatePriorityControl(img, code, 3);
+            } else if (_ctPage === "gc_map_new") {
                 if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + code + "']").length === 0) {
                     const li = $('<li></li>');
                     const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + code + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + i18next.t('comments.add') + ' </a>');
                     li.append(commentControl);
                     $("#cachetur-controls-container").append(li);
                 }
-                if (!$("#cachetur-tur-valg").val().endsWith('T')) {
-                    ctCreatePriorityControl(img, code, 1);
-                    ctCreatePriorityControl(img, code, 2);
-                    ctCreatePriorityControl(img, code, 3);
-                }
+                ctCreatePriorityControl(img, code, 1);
+                ctCreatePriorityControl(img, code, 2);
+                ctCreatePriorityControl(img, code, 3);
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                 if (img.parent().find(".cachetur-add-comment[data-code='" + code + "']").length === 0) {
                     const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + code + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + i18next.t('comments.add') + ' </a>');
@@ -2860,11 +2514,9 @@ function ctUpdateAddImage(codeAddedTo) {
                         return false;
                     });
                 }
-                if (!$("#cachetur-tur-valg").val().endsWith('T')) {
-                    ctCreatePriorityControl(img, code, 1);
-                    ctCreatePriorityControl(img, code, 2);
-                    ctCreatePriorityControl(img, code, 3);
-                }
+                ctCreatePriorityControl(img, code, 1);
+                ctCreatePriorityControl(img, code, 2);
+                ctCreatePriorityControl(img, code, 3);
             }
         } else {
             if (_ctPage === "gc_geocache") {
@@ -2874,7 +2526,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 img.parent().parent().find(".cachetur-set-pri-2").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-3").parent().remove();
                 $("#cachetur-found-by-container").remove();
-            } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+            } else if (_ctPage === "gc_map_new") {
                 img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(i18next.t('send'));
                 img.parent().parent().find(".cachetur-add-comment").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-1").parent().remove();
@@ -2914,7 +2566,7 @@ function ctUpdateAddImage(codeAddedTo) {
                     const ok = (res === "Ok") || (res && res.ok === true);
 
                     // Visual feedback depending on current GC page
-                    if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+                    if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                         $link.text(i18next.t(ok ? "comments.saved" : "comments.error"));
                     } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                         $link.html(
@@ -2949,7 +2601,7 @@ function ctCreatePriorityControl(img, code, priority) {
         li.append(control);
         container.append(li);
 
-    } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+    } else if (_ctPage === "gc_map_new") {
         // GC new/live map: use the controls container and avoid duplicates
         const container = $("#cachetur-controls-container");
         const selector = '.cachetur-set-pri-' + priority + '[data-code="' + code + '"]';
@@ -3008,7 +2660,7 @@ function ctCreatePriorityControl(img, code, priority) {
 
         ctApiCall("planlagt_set_code_priority", { tur: tur, code: priorityCode, priority: priority }, function (data) {
             if (data === "Ok") {
-                if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+                if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                     priorityImg.addClass("cachetur-set-pri-" + priority + "-success").html(i18next.t('priority.saved'));
                 } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                     priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_success.png" /> ' + i18next.t('priority.saved'));
@@ -3017,7 +2669,7 @@ function ctCreatePriorityControl(img, code, priority) {
                                .attr("title", i18next.t('priority.saved'));
                 }
             } else {
-                if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+                if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                     priorityImg.addClass("cachetur-set-pri-" + priority + "-error").html(i18next.t('priority.error'));
                 } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                     priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_error.png" /> ' + i18next.t('priority.error'));
@@ -3063,7 +2715,7 @@ function ctSetIconForCode(code) {
             );
             return;
         }
-        if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+        if (_ctPage === "gc_map_new") {
             $("#cachetur-found-by-container").remove();
             $("#cachetur-controls-container").parent().append(
                 '<ul id="cachetur-found-by-container">' +
@@ -3108,183 +2760,6 @@ function ctSetIconForCode(code) {
     });
 }
 
-    // Get url parameter.
-    function getURLParam(key) {
-        var query = window.location.search.substring(1);
-        var pairs = query.split('&');
-        for (let i=0; i<pairs.length; i++) {
-            var pair = pairs[i].split('=');
-            if (pair[0] == key) {
-                if (pair[1].length > 0) return pair[1];
-            }
-        }
-        return undefined;
-    };
-function ctFixNewGcMapIssues() {
-    if (window.location.href.indexOf("bm=") > -1) return;
-
-    unsafeWindow.cacheturGCMap.on('zoomend', function() {
-            var latHighG = false;
-            var latLowG = false;
-            var lngHighG = false;
-            var lngLowG = false;
-            var firstRun = true;
-            const ONE_MINUTE_MS = 60*1000;
-            function searchThisArea(waitCount) {
-                if ($('.leaflet-gl-layer.mapboxgl-map')[0] || $('div.gm-style')[0]) { // Leaflet or GM
-                    if (!$('.loading-container.show')[0] && !$('li.active svg.my-lists-toggle-icon')[0] && ($('#clear-map-control')[0] && firstRun)) {
-                        setTimeout(function() {
-                            if ($('.loading-container.show')[0]) return;
-                            var pxHeight = window.innerHeight;
-                            var pxWidth = window.innerWidth;
-                            var lat = parseFloat(getURLParam('lat'));
-                            var lng = parseFloat(getURLParam('lng'));
-                            var zoom = parseInt(getURLParam('zoom'));
-                            var metersPerPx = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
-                            var latMeterDistance = metersPerPx * pxHeight;
-                            var lngMeterDistance = metersPerPx * pxWidth;
-                            var latHalfDezDistance = latMeterDistance / 1850 / 60 / 2;
-                            var lngHalfDezDistance = lngMeterDistance / (1850 * Math.cos(lat * Math.PI / 180)) / 60 / 2;
-                            var latHigh = (lat + latHalfDezDistance).toFixed(4);
-                            var latLow = (lat - latHalfDezDistance).toFixed(4);
-                            var lngHigh = (lng + lngHalfDezDistance).toFixed(4);
-                            var lngLow = (lng - lngHalfDezDistance).toFixed(4);
-                            if (latHighG == false || latHigh > latHighG || latLow < latLowG || lngHigh > lngHighG || lngLow < lngLowG) {
-                                latHighG = latHigh;
-                                latLowG = latLow;
-                                lngHighG = lngHigh;
-                                lngLowG = lngLow;
-                                if (!firstRun) {
-                                    let times = JSON.parse(GM_getValue("search_this_area_times", "[]"));
-                                    if (times.length < 9) {
-                                        $('#clear-map-control').click().click();
-                                        times.push(Date.now());
-                                           GM_setValue("search_this_area_times", JSON.stringify(times));
-                                    } else {
-                                        let t = Date.now();
-                                        // check 1min limit
-                                        if ((t - times[0]) > ONE_MINUTE_MS) {
-                                            $('#clear-map-control').click().click();
-                                            times.splice(0, 1);
-                                            times.push(t);
-                                            GM_setValue("search_this_area_times", JSON.stringify(times));
-                                        } else {
-                                            if ($('body.cta-waiting-msg').length === 0) {
-                                                $('body').addClass('cta-waiting-msg');
-                                                var wait = Math.ceil((ONE_MINUTE_MS-(t-times[0]))/1000);
-                                                function countdown(waitTime) {
-                                                    if (waitTime < 1) {
-                                                        $('#cta-waiting-msg').remove();
-                                                        $('div.loading-container').css('display', 'none').removeClass('show');
-                                                        $('body').removeClass('cta-waiting-msg');
-                                                    } else {
-                                                        $('div.loading-container').css('display', 'flex').addClass('show');
-                                                        $('#cta-waiting-msg').remove();
-                                                        $('.loading-display').append('<span id="cta-waiting-msg" role="alert" aria-live="assertive">' + i18next.t('refresh.tomany ') +' '+ + waitTime + ' ' + i18next.t(' refresh.s') + '</span>');
-
-                                                        setTimeout(function() {countdown(--waitTime);}, 1000);
-                                                    }
-                                                }
-                                                countdown(wait);
-                                            }
-                                        }
-                                    }
-                                }
-                                firstRun = false;
-                            }
-                        }, 400);
-                    }
-                } else {waitCount++; if (waitCount <= 200) setTimeout(function(){searchThisArea(waitCount);}, 50);}
-            }
-            window.history.pushState = new Proxy(window.history.pushState, {
-                apply: (target, thisArg, argArray) => {
-                    searchThisArea(0);
-                    return target.apply(thisArg, argArray);
-                }
-            });
-    });
-
-    unsafeWindow.cacheturGCMap.on("dragend", function() {
-            var latHighG = false;
-            var latLowG = false;
-            var lngHighG = false;
-            var lngLowG = false;
-            var firstRun = true;
-            const ONE_MINUTE_MS = 60*1000;
-            function searchThisArea(waitCount) {
-                if ($('.leaflet-gl-layer.mapboxgl-map')[0] || $('div.gm-style')[0]) { // Leaflet or GM
-                    if (!$('.loading-container.show')[0] && !$('li.active svg.my-lists-toggle-icon')[0] && ($('#clear-map-control')[0] || firstRun) ) {
-                        setTimeout(function() {
-                            if ($('.loading-container.show')[0]) return;
-                            var pxHeight = window.innerHeight;
-                            var pxWidth = window.innerWidth;
-                            var lat = parseFloat(getURLParam('lat'));
-                            var lng = parseFloat(getURLParam('lng'));
-                            var zoom = parseInt(getURLParam('zoom'));
-                            var metersPerPx = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
-                            var latMeterDistance = metersPerPx * pxHeight;
-                            var lngMeterDistance = metersPerPx * pxWidth;
-                            var latHalfDezDistance = latMeterDistance / 1850 / 60 / 2;
-                            var lngHalfDezDistance = lngMeterDistance / (1850 * Math.cos(lat * Math.PI / 180)) / 60 / 2;
-                            var latHigh = (lat + latHalfDezDistance).toFixed(4);
-                            var latLow = (lat - latHalfDezDistance).toFixed(4);
-                            var lngHigh = (lng + lngHalfDezDistance).toFixed(4);
-                            var lngLow = (lng - lngHalfDezDistance).toFixed(4);
-                            if (latHighG == false || latHigh > latHighG || latLow < latLowG || lngHigh > lngHighG || lngLow < lngLowG) {
-                                latHighG = latHigh;
-                                latLowG = latLow;
-                                lngHighG = lngHigh;
-                                lngLowG = lngLow;
-
-                                if (!firstRun) {
-                                    let times = JSON.parse(GM_getValue("search_this_area_times", "[]"));
-                                    if (times.length < 9) {
-                                        $('#clear-map-control').click().click();
-                                        times.push(Date.now());
-                                        GM_setValue("search_this_area_times", JSON.stringify(times));
-                                    } else {
-                                        let t = Date.now();
-                                        if ((t - times[0]) > ONE_MINUTE_MS) {
-                                            $('#clear-map-control').click().click();
-                                            times.splice(0, 1);
-                                            times.push(t);
-                                            GM_setValue("search_this_area_times", JSON.stringify(times));
-                                        } else {
-                                            if ($('body.cta-waiting-msg').length === 0) {
-                                                $('body').addClass('cta-waiting-msg');
-                                                var wait = Math.ceil((ONE_MINUTE_MS-(t-times[0]))/1000);
-                                                function countdown(waitTime) {
-                                                    if (waitTime < 1) {
-                                                        $('#cta-waiting-msg').remove();
-                                                        $('div.loading-container').css('display', 'none').removeClass('show');
-                                                        $('body').removeClass('cta-waiting-msg');
-                                                    } else {
-                                                        $('div.loading-container').css('display', 'flex').addClass('show');
-                                                        $('#cta-waiting-msg').remove();
-                                                        $('.loading-display').append('<span id="cta-waiting-msg" role="alert" aria-live="assertive">' + i18next.t('refresh.tomany') + ' ' + waitTime + ' ' + i18next.t('refresh.s') + '</span>');
-
-                                                        setTimeout(function() {countdown(--waitTime);}, 1000);
-                                                    }
-                                                }
-                                                countdown(wait);
-                                            }
-                                        }
-                                    }
-                                }
-                                firstRun = false;
-                            }
-                        }, 400);
-                    }
-                } else {waitCount++; if (waitCount <= 200) setTimeout(function(){searchThisArea(waitCount);}, 50);}
-            }
-            window.history.pushState = new Proxy(window.history.pushState, {
-                apply: (target, thisArg, argArray) => {
-                    searchThisArea(0);
-                    return target.apply(thisArg, argArray);
-                }
-            });
-    });
-    };
 // Add D/T info on a cache page
 
 /*
@@ -3317,7 +2792,7 @@ function tvinfostart() {
   function isReady() {
     if (_ctPage === "gc_gctour")   return !!document.querySelector("#gmCacheInfo .geotour-cache-info");
     if (_ctPage === "gc_map")      return !!document.querySelector("#gmCacheInfo .code");
-    if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live")
+    if (_ctPage === "gc_map_new")
                                    return !!document.querySelector(".cache-preview-attributes");
     if (_ctPage === "gc_geocache") return !!document.querySelector("#ctl00_ContentBody_diffTerr");
     return true;
@@ -3364,7 +2839,7 @@ GM_xmlhttpRequest({
         }
     }
 });
-    } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map_live") {
+    } else if (_ctPage === "gc_map_new") {
 if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
     const delay = (n) => new Promise( r => setTimeout(r, n*2000));
 }
