@@ -98,6 +98,37 @@ function ctWaitForElements(selector, callback, options) {
     return { disconnect: stop };
 }
 
+// HTML-escapes a value for text or a quoted attribute value. Use it for every value from cachetur.no, the page or
+// storage that is concatenated into HTML.
+function ctEsc(value) {
+    return String(value === null || value === undefined ? "" : value).replace(/[&<>"'`]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c];
+    });
+}
+
+// A translated text, HTML-escaped (the language files come from cachetur.no).
+function ctTH(key, defaultValue) {
+    return ctEsc(i18next.t(key, defaultValue));
+}
+
+// Plain text of a value that may contain HTML character references (cache_get_lists sends names htmlentities()-encoded).
+// DOMParser documents are inert: nothing in them runs or loads.
+function ctDecodeEntities(value) {
+    const text = String(value === null || value === undefined ? "" : value);
+    if (text.indexOf("&") === -1 && text.indexOf("<") === -1) return text;
+    try {
+        return new DOMParser().parseFromString("<!doctype html><body>" + text, "text/html").body.textContent || "";
+    } catch (e) {
+        return text;
+    }
+}
+
+// A value for a quoted CSS attribute selector, e.g. '[data-code="' + ctCss(code) + '"]'.
+function ctCss(value) {
+    const text = String(value === null || value === undefined ? "" : value);
+    try { return CSS.escape(text); } catch (e) { return text.replace(/[^A-Za-z0-9_-]/g, ""); }
+}
+
 /* globals jQuery, $, L, i18next, i18nextXHRBackend, cloneInto, exportFunction */
 
 this.$ = this.jQuery = jQuery.noConflict(true);
@@ -372,8 +403,6 @@ if (typeof _ctPage !== 'undefined' && (_ctPage === 'gc_map_new' || _ctPage === '
   const LAST_NOTIFIED_KEY = "ct_last_notified_ver"; // {version:string, at:number}
   const REMIND_AFTER_MS = 24 * 60 * 60 * 1000; // remind again after 24h
 
-  function escHtml(s){ return String(s||"").replace(/[&<>"']/g, c=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
   function isNewerVersion(latest, current){
     if(!latest || !current) return false;
     const a = latest.split(".").map(Number), b = current.split(".").map(Number);
@@ -430,13 +459,13 @@ function extractReleaseNotes(mdText, version) {
 
     // Build HTML (include date if present)
     let html = "";
-    if (dateLine) html += `<div class="ct-date">${escHtml(dateLine)}</div>`;
+    if (dateLine) html += `<div class="ct-date">${ctEsc(dateLine)}</div>`;
     if (bullets.length) {
-      html += "<ul>" + bullets.map(li => "<li>" + escHtml(li) + "</li>").join("") + "</ul>";
+      html += "<ul>" + bullets.map(li => "<li>" + ctEsc(li) + "</li>").join("") + "</ul>";
     } else {
       // Fallback: show up to 6 lines of plain text if there are no bullet points
       const snippet = block.filter(Boolean).slice(dateLine ? 1 : 0, 6).join("\n");
-      if (snippet) html += "<pre style='white-space:pre-wrap;margin:0'>" + escHtml(snippet) + "</pre>";
+      if (snippet) html += "<pre style='white-space:pre-wrap;margin:0'>" + ctEsc(snippet) + "</pre>";
     }
     return html;
   } catch (e) {
@@ -473,7 +502,7 @@ function extractReleaseNotes(mdText, version) {
     wrap.className = "ct-toast";
     wrap.innerHTML =
       `<div class="ct-close" aria-label="Close">✕</div>
-       <h4>The Cachetur Assistant ${escHtml(version)} is available</h4>
+       <h4>The Cachetur Assistant ${ctEsc(version)} is available</h4>
        <p><strong>What's new</strong></p>
        <div class="ct-notes">${htmlNotes || "<em>(No notes)</em>"}</div>
        <div class="ct-actions">
@@ -737,7 +766,7 @@ function ctInitNotLoggedIn() {
         else if (_ctPage === "gc_map") GM_addStyle("#cachetur-header button { width: 26px; } #cachetur-header { ;padding-top:8px; } #cachetur-header-text { padding-right: 3px; float:left; margin-top: -12px; }");
         else if (_ctPage === "pgc_map" || _ctPage === "pgc_map2" || _ctPage === "pgc_vgps") GM_addStyle("#cachetur-header { margin-top: 7px; }");
         if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            ctPrependToHeader2('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + i18next.t('menu.notloggedin') + '<br>' + i18next.t('menu.deactivated') + '</span></a></li>');
+            ctPrependToHeader2('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + ctTH('menu.notloggedin') + '<br>' + ctTH('menu.deactivated') + '</span></a></li>');
             var liText = '',
                 liList = $('#ctl00_uxLoginStatus_divSignedIn li'),
                 listForRemove = [];
@@ -757,7 +786,7 @@ function ctInitNotLoggedIn() {
                 $(this).remove();
             });
         } else {
-            ctPrependToHeader('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + i18next.t('menu.notloggedin') + '<br>' + i18next.t('menu.deactivated') + '</span></a></li>');
+            ctPrependToHeader('<li id="cachetur-header"><span id="cachetur-header-text"><a href="https://cachetur.no/" target="_blank"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> ' + ctTH('menu.notloggedin') + '<br>' + ctTH('menu.deactivated') + '</span></a></li>');
             var liText2 = '',
                 liList2 = $('.user-menu li'),
                 listForRemove2 = [];
@@ -794,7 +823,7 @@ function ctInitInactive() {
 
         if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
 
-            ctPrependToHeader2('<li id="cachetur-header"><span id="cachetur-header-text"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> <a href id="cachetur-activate">' + i18next.t("activate.button") + '</a></li>');
+            ctPrependToHeader2('<li id="cachetur-header"><span id="cachetur-header-text"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> <a href id="cachetur-activate">' + ctTH("activate.button") + '</a></li>');
             $('#cachetur-activate')[0].onclick = function() {
                 GM_setValue("cachetur_last_action", Date.now());
             };
@@ -804,7 +833,7 @@ function ctInitInactive() {
             });
         } else {
 
-            ctPrependToHeader('<li id="cachetur-header"><span id="cachetur-header-text"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> <a href id="cachetur-activate">' + i18next.t("activate.button") + '</a></li>');
+            ctPrependToHeader('<li id="cachetur-header"><span id="cachetur-header-text"><img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" /> <a href id="cachetur-activate">' + ctTH("activate.button") + '</a></li>');
             $('#cachetur-activate')[0].onclick = function() {
                 GM_setValue("cachetur_last_action", Date.now());
             };
@@ -983,11 +1012,11 @@ function ctCreateTripList() {
     // build the <option> list robustly
     if (hasTrips) {
       optionsHtml = available.map(function (item) {
-        return '<option value="' + item.id + '">' + item.turnavn + '</option>';
+        return '<option value="' + ctEsc(item.id) + '">' + ctEsc(item.turnavn) + '</option>';
       }).join("");
     } else {
       // fallback when no trips are found
-      optionsHtml = '<option value="" disabled selected>' + i18next.t('menu.notrips', 'No trips or lists to add caches to') + '</option>';
+      optionsHtml = '<option value="" disabled selected>' + ctTH('menu.notrips', 'No trips or lists to add caches to') + '</option>';
     }
 
     // If the select already exists in the DOM, update it. Remember the trip selected on this page first:
@@ -1002,14 +1031,14 @@ function ctCreateTripList() {
     const headerHtml =
       '<li id="cachetur-header">' +
       '  <span id="cachetur-header-text">' +
-      '    <img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" title="' + i18next.t('menu.loggedinas') + ' ' + _ctCacheturUser + '"/> ' +
-           i18next.t('menu.addto') +
+      '    <img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" title="' + ctTH('menu.loggedinas') + ' ' + ctEsc(_ctCacheturUser) + '"/> ' +
+           ctTH('menu.addto') +
       '  </span>' +
       '  <select id="cachetur-tur-valg">' + optionsHtml + '</select>' +
-      '  <button id="cachetur-tur-open" class="cachetur-menu-button" type="button" title="' + i18next.t('menu.opentrip') + '"><img src="https://cachetur.no/api/img/arrow.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-refresh" type="button" class="cachetur-menu-button" title="' + i18next.t('menu.refresh') + '"><img src="https://cachetur.no/api/img/refresh.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-add-ct-caches" type="button" class="cachetur-menu-button" title="' + i18next.t('menu.showonmap') + '"><img src="https://cachetur.no/api/img/map.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-fitbounds" class="cachetur-menu-button" type="button" title="' + i18next.t('menu.fitroute') + '"><img src="https://cachetur.no/api/img/zoom.png" style="height:16px;"/></button>' +
+      '  <button id="cachetur-tur-open" class="cachetur-menu-button" type="button" title="' + ctTH('menu.opentrip') + '"><img src="https://cachetur.no/api/img/arrow.png" style="height:16px;"/></button>' +
+      '  <button id="cachetur-tur-refresh" type="button" class="cachetur-menu-button" title="' + ctTH('menu.refresh') + '"><img src="https://cachetur.no/api/img/refresh.png" style="height:16px;"/></button>' +
+      '  <button id="cachetur-tur-add-ct-caches" type="button" class="cachetur-menu-button" title="' + ctTH('menu.showonmap') + '"><img src="https://cachetur.no/api/img/map.png" style="height:16px;"/></button>' +
+      '  <button id="cachetur-tur-fitbounds" class="cachetur-menu-button" type="button" title="' + ctTH('menu.fitroute') + '"><img src="https://cachetur.no/api/img/zoom.png" style="height:16px;"/></button>' +
       '  <span id="cachetur-tur-antall-container">(<span id="cachetur-tur-antall"></span>)</span>' +
       '</li>';
 
@@ -1026,10 +1055,10 @@ function ctCreateTripList() {
 
       // Keep the trip already selected on this page (a refresh, e.g. right after adding a cache). The stored value
       // is shared by all tabs, so another tab may have changed it; only use it on first load (or first option).
-      let storedTrip = (currentTrip && $tripSelector.find('option[value="'+currentTrip+'"]').length)
+      let storedTrip = (currentTrip && $tripSelector.find('option[value="' + ctCss(currentTrip) + '"]').length)
         ? currentTrip
         : GM_getValue("cachetur_selected_trip", 0);
-      if ($tripSelector.find('option[value="'+storedTrip+'"]').length === 0) {
+      if ($tripSelector.find('option[value="' + ctCss(storedTrip) + '"]').length === 0) {
         storedTrip = $tripSelector.children("option").first().val() || 0;
         GM_setValue("cachetur_selected_trip", storedTrip);
       }
@@ -1065,11 +1094,11 @@ function ctCreateTripList() {
 
         ctApiCall("planlagt_list_editable", {}, function (avail) {
           const ok = Array.isArray(avail) && avail.length > 0;
-          let opts = ok ? avail.map(it => '<option value="'+it.id+'">'+it.turnavn+'</option>').join("") :
-                          '<option value="" disabled selected>' + i18next.t('menu.notrips', 'No trips or lists to add caches to') + '</option>';
+          let opts = ok ? avail.map(it => '<option value="' + ctEsc(it.id) + '">' + ctEsc(it.turnavn) + '</option>').join("") :
+                          '<option value="" disabled selected>' + ctTH('menu.notrips', 'No trips or lists to add caches to') + '</option>';
 
           $tripSelector.empty().append(opts);
-          if (ok && $tripSelector.find('option[value="'+id+'"]').length) {
+          if (ok && $tripSelector.find('option[value="' + ctCss(id) + '"]').length) {
             $tripSelector.val(id);
             ctGetAddedCodes(id);
             ctGetTripRoute(id);
@@ -1144,7 +1173,7 @@ function ctGetAddedCodes(id) {
             ctPGCCheckVgps();
             ctCheckList();
 
-            $('#cachetur-tur-antall').html(_ctCodesAdded.length);
+            $('#cachetur-tur-antall').text(_ctCodesAdded.length);
         }
     );
 }
@@ -1226,7 +1255,7 @@ function ctDrawTripRoute(id, unsafeLeafletObject) {
                         className: 'cachetur-map_marker',
                         iconSize: [18, 18],
                         riseOnHover: true,
-                        html: '<div class="cachetur-map_marker_symbol " title="' + item.name + '"><img src="' + item.typeicon + '" /></div><span class="label label-default"></span>'
+                        html: '<div class="cachetur-map_marker_symbol " title="' + ctEsc(item.name) + '"><img src="' + ctEsc(item.typeicon) + '" /></div><span class="label label-default"></span>'
                     })
                 }));
             });
@@ -1281,7 +1310,7 @@ function ctAddCacheMarkersToLeafletMap(id, unsafeLeafletObject) {
                         className: 'cachetur-map_marker',
                         iconSize: [18, 18],
                         riseOnHover: true,
-                        html: '<div class="cachetur-map_marker_symbol " title="' + item.name + '"><img src="' + item.typeicon + '" /></div><span class="label label-default"></span>'
+                        html: '<div class="cachetur-map_marker_symbol " title="' + ctEsc(item.name) + '"><img src="' + ctEsc(item.typeicon) + '" /></div><span class="label label-default"></span>'
                     })
                 }));
             });
@@ -1310,7 +1339,7 @@ function ctGetPublicLists(cache) {
             let alternate = false;
             let listHtml = '<div class="CacheDetailNavigationWidget"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><ul class="BookmarkList">';
             data.forEach(function(list) {
-                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
+                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + ctEsc(encodeURIComponent(list.id)) + '">' + ctEsc(ctDecodeEntities(list.name)) + '</a><br>' + ctTH('template.by') + ' ' + ctEsc(ctDecodeEntities(list.owner)) + '</li>';
                 alternate = !alternate;
                 listHtml = listHtml + listElement;
             });
@@ -1332,9 +1361,9 @@ function ctGetPublicLists_gc_map_new(cache) {
 
             console.log("Injecting list of lists to geocache ");
             let alternate = false;
-            let listHtml = '<div class="cachetur-controls-container"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><h5>' + i18next.t('lists.in') + '</h5>';
+            let listHtml = '<div class="cachetur-controls-container"><h3 class="WidgetHeader"><img src="https://cachetur.no/api/img/cachetur-15.png" /> Cachetur.no</h3><div class="WidgetBody"><h5>' + ctTH('lists.in') + '</h5>';
             data.forEach(function(list) {
-                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + list.id + '">' + list.name + '</a><br>' + i18next.t('template.by') + ' ' + list.owner + '</li>';
+                let listElement = '<li class="' + (alternate ? 'AlternatingRow' : '') + '"><a href="https://cachetur.no/' + (list.source === 'trip' ? 'fellestur' : 'liste') + '/' + ctEsc(encodeURIComponent(list.id)) + '">' + ctEsc(ctDecodeEntities(list.name)) + '</a><br>' + ctTH('template.by') + ' ' + ctEsc(ctDecodeEntities(list.owner)) + '</li>';
                 alternate = !alternate;
                 listHtml = listHtml + listElement;
             });
@@ -1546,7 +1575,7 @@ function ctInitAddLinks() {
         ctWaitForElements(".map-cta", function () {
           $(".map-wrapper").append(
             '<large style="color:red; position:absolute; top:62px; right:25px;">' +
-              i18next.t("alerts.google") +
+              ctTH("alerts.google") +
             "</large>"
           );
         }, { once: true, timeout: 30000 });
@@ -1642,12 +1671,12 @@ function ctInstallGcPopupWatcher() {
             if (data === "Ok") {
                 _ctCodesAdded.push(code);
                 ctUpdateAddImage(true);
-                $('#cachetur-tur-antall').html(_ctCodesAdded.length);
+                $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
                 if (_ctPage === "gc_geocache") {
                     img.addClass("cachetur-add-code-error");
                 } else if (_ctPage === "gc_map") {
-                    img.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t('send'));
+                    img.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH('send'));
                 } else {
                     img.attr("src", "https://cachetur.no/api/img/cachetur-15-error.png");
                 }
@@ -1700,12 +1729,12 @@ function ctWatchNewMap() {
             if (data === "Ok") {
                 _ctCodesAdded.push(code);
                 ctUpdateAddImage(true);
-                $('#cachetur-tur-antall').html(_ctCodesAdded.length);
+                $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
                 if (_ctPage === "gc_geocache") {
                     img.addClass("cachetur-add-code-error");
                 } else if (_ctPage === "gc_map") {
-                    img.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t('send'));
+                    img.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH('send'));
                 } else {
                     img.attr("src", "https://cachetur.no/api/img/cachetur-15-error.png");
                 }
@@ -1863,8 +1892,8 @@ function ctAddToVGPSLink(vgps) {
     // Inject Cachetur button (same look & feel as before)
     vgps.append(
       '<br><img src="https://cachetur.no/api/img/cachetur-15.png" ' +
-      'title="' + i18next.t("send") + '" class="cachetur-add-code" ' +
-      'style="cursor: pointer; left:20px;" data-code="' + gcCode + '" /><br> '
+      'title="' + ctTH("send") + '" class="cachetur-add-code" ' +
+      'style="cursor: pointer; left:20px;" data-code="' + ctEsc(gcCode) + '" /><br> '
     );
 
     // Optional: remove the extra link on non-LiveMap pages (keep original behavior)
@@ -1894,7 +1923,7 @@ function ctAddToVGPSLink(vgps) {
           if (data === "Ok") {
             _ctCodesAdded.push(code);
             ctUpdateAddImage(true);
-            $("#cachetur-tur-antall").html(_ctCodesAdded.length);
+            $("#cachetur-tur-antall").text(_ctCodesAdded.length);
 
             // Refresh the Cachetur header/select/count immediately (no page reload)
             try { ctCreateTripList(); } catch (e) { console.warn("[Cachetur] ctCreateTripList refresh failed:", e); }
@@ -1960,8 +1989,8 @@ function ctAddToCoordInfoLink(code) {
 
         const html =
             '<div class="links Clear cachetur-controls-container">' +
-              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '">' +
-                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + i18next.t("send") +
+              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '">' +
+                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH("send") +
               '</a>' +
             '</div>';
 
@@ -1989,10 +2018,10 @@ function ctAddToCoordInfoLink(code) {
                 if (success) {
                     _ctCodesAdded.push(gc);
                     ctUpdateAddImage(true);
-                    $("#cachetur-tur-antall").html(_ctCodesAdded.length);
+                    $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                 } else {
                     // Keep the old visual error for gc_map (as in 3.5.1.4)
-                    $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t("send"));
+                    $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH("send"));
                 }
 
                 // Release lock shortly after response
@@ -2012,8 +2041,8 @@ function ctAddToCoordInfoLink(code) {
         ctGetPublicLists(gcCode);
         $(".CacheDetailNavigation").append(
             '<ul id="cachetur-controls-container"><li>' +
-            '<a href class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '">' +
-            i18next.t("send") + '</a></li></ul>'
+            '<a href class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '">' +
+            ctTH("send") + '</a></li></ul>'
         );
 
    } else if (_ctPage === "gc_gctour") {
@@ -2032,8 +2061,8 @@ function ctAddToCoordInfoLink(code) {
       '<div class="links Clear cachetur-controls-container">' +
         '<button type="button" class="cachetur-add-code" ' +
                 'style="cursor:pointer; background:none; border:none; padding:0;" ' +
-                'data-code="' + gcCode + '">' +
-          '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + i18next.t("send") +
+                'data-code="' + ctEsc(gcCode) + '">' +
+          '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH("send") +
         '</button>' +
       '</div>';
 
@@ -2059,10 +2088,10 @@ function ctAddToCoordInfoLink(code) {
             if (success) {
                 _ctCodesAdded.push(gc);
                 ctUpdateAddImage(true);
-                $("#cachetur-tur-antall").html(_ctCodesAdded.length);
+                $("#cachetur-tur-antall").text(_ctCodesAdded.length);
             } else {
                 // Use same error visual as gc_map/gctour
-                $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t("send"));
+                $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH("send"));
             }
             setTimeout(() => $self.data("ctaBusy", false), 600);
         });
@@ -2080,8 +2109,8 @@ function ctAddToCoordInfoLink(code) {
         const $root = findRoot(code);
         insertAfterLinks($root,
             '<div class="links Clear cachetur-controls-container">' +
-              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '">' +
-                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + i18next.t("send") +
+              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '">' +
+                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH("send") +
               '</a>' +
             '</div>'
         );
@@ -2092,8 +2121,8 @@ function ctAddToCoordInfoLink(code) {
         const $root = findRoot(code);
         insertAfterLinks($root,
             '<div class="links Clear cachetur-controls-container">' +
-              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '">' +
-                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + i18next.t("send") +
+              '<a href="#" class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '">' +
+                '<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH("send") +
               '</a>' +
             '</div>'
         );
@@ -2104,8 +2133,8 @@ function ctAddToCoordInfoLink(code) {
         $(".cache-preview-action-menu").prepend(
             '<br><ul id="cachetur-controls-container"><li>' +
             '<img src="https://cachetur.no/api/img/cachetur-15.png" />' +
-            '<a href class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '"> ' +
-            i18next.t("send") + '</a></li></ul>'
+            '<a href class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '"> ' +
+            ctTH("send") + '</a></li></ul>'
         );
         ctGetPublicLists_gc_map_new(gcCode);
         tvinfostart();
@@ -2114,8 +2143,8 @@ function ctAddToCoordInfoLink(code) {
     } else {
         // Fallback (unchanged)
         const img =
-            '<img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t("send") + '" ' +
-            'class="cachetur-add-code" style="cursor:pointer;" data-code="' + gcCode + '" /> ';
+            '<img src="https://cachetur.no/api/img/cachetur-15.png" title="' + ctTH("send") + '" ' +
+            'class="cachetur-add-code" style="cursor:pointer;" data-code="' + ctEsc(gcCode) + '" /> ';
         code.prepend(img);
         ctUpdateAddImage();
     }
@@ -2142,12 +2171,12 @@ function ctAddToCoordInfoLink(code) {
                     if (success) {
                         _ctCodesAdded.push(gc);
                         ctUpdateAddImage(true);
-                        $("#cachetur-tur-antall").html(_ctCodesAdded.length);
+                        $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                     } else {
                         if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
                             $self.addClass("cachetur-add-code-error").text(i18next.t("send"));
                         } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                            $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + i18next.t("send"));
+                            $self.html('<img src="https://cachetur.no/api/img/cachetur-15-error.png" /> ' + ctTH("send"));
                         } else {
                             $self.attr("src", "https://cachetur.no/api/img/cachetur-15-error.png");
                         }
@@ -2164,7 +2193,7 @@ function ctAddToCoordInfoLink(code) {
 function updatecoord() {
     if (_ctPage !== "gc_geocache") return;
     ctWaitForElements("#cachetur-tur-valg", function () {
-        $('.LocationData').append('<span class="cachetur-header" id="copy"> <button id="cp_btn" title="' + i18next.t('corrected.title') + '"><img src="https://raw.githubusercontent.com/cghove/bobil/main/l1515.png">' + i18next.t('corrected.button') + '<img src="https://raw.githubusercontent.com/cghove/bobil/main/1515.png"></button> </span>');
+        $('.LocationData').append('<span class="cachetur-header" id="copy"> <button id="cp_btn" title="' + ctTH('corrected.title') + '"><img src="https://raw.githubusercontent.com/cghove/bobil/main/l1515.png">' + ctTH('corrected.button') + '<img src="https://raw.githubusercontent.com/cghove/bobil/main/1515.png"></button> </span>');
         const button = document.getElementById("cp_btn");
         if (button) button.addEventListener("click", clipboard);
     }, { once: true, timeout: 60000 });
@@ -2191,8 +2220,8 @@ function updatecoord() {
 
 function ctAddSendPgcVgpsButton() {
     let container = $("#vgps_newList").parent();
-    container.append('<button  type="button" class="btn btn-default btn-xs cachetur-send-vgps"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t('send') + '" style="cursor: pointer;" /> ' + i18next.t('vgps.sendmarked') + '</button> ');
-    container.append('<button  type="button" class="btn btn-default btn-xs cachetur-select-vgps"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t('vgps.markfromtrip') + '" style="cursor: pointer;" /> ' + i18next.t('vgps.markfromtrip') + '</button> ');
+    container.append('<button  type="button" class="btn btn-default btn-xs cachetur-send-vgps"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + ctTH('send') + '" style="cursor: pointer;" /> ' + ctTH('vgps.sendmarked') + '</button> ');
+    container.append('<button  type="button" class="btn btn-default btn-xs cachetur-select-vgps"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + ctTH('vgps.markfromtrip') + '" style="cursor: pointer;" /> ' + ctTH('vgps.markfromtrip') + '</button> ');
 
     $(".cachetur-send-vgps").click(function(evt) {
         evt.stopImmediatePropagation();
@@ -2295,7 +2324,7 @@ function ctPGCCheckVgps() {
     $("#vgpsTable").find(".jqgrow.ui-row-ltr.ui-widget-content").each(function() {
         let code = $(this).find("[aria-describedby*='vgpsTable_gccode']").find("a").html();
         if (ctCodeAlreadyAdded(code)) {
-            $(this).find("[aria-describedby*='vgpsTable_name']").prepend('<img class="cachetur-pgc-added" src="https://cachetur.no/api/img/cachetur-15-success.png" title="' + i18next.t('sent') + '"> ');
+            $(this).find("[aria-describedby*='vgpsTable_name']").prepend('<img class="cachetur-pgc-added" src="https://cachetur.no/api/img/cachetur-15-success.png" title="' + ctTH('sent') + '"> ');
         }
     });
 }
@@ -2305,7 +2334,7 @@ function ctAddSendListButton() {
     ctWaitForElements(".actions", function ($actions) {
         if ($actions.find(".cachetur-send-bmlist").length) return;
         console.log("Injecting send to cachetur button");
-        const $button = $('<button type="button" class="cachetur-send-bmlist gc-button multi-select-action-bar-button gc-button-has-type gc-button-primary" style="margin-left: 5px;"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t('send') + '" style="cursor: pointer;" /> ' + i18next.t('vgps.sendmarked') + '</button>');
+        const $button = $('<button type="button" class="cachetur-send-bmlist gc-button multi-select-action-bar-button gc-button-has-type gc-button-primary" style="margin-left: 5px;"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + ctTH('send') + '" style="cursor: pointer;" /> ' + ctTH('vgps.sendmarked') + '</button>');
         $actions.append($button);
         $button.on("click", function (evt) {
             evt.stopImmediatePropagation();
@@ -2379,7 +2408,7 @@ function ctCheckList() {
         $("table.list-details-table").find("tr").each(function() {
             let codeInfo = $(this).find(".geocache-meta span").last().text().trim();
             if (ctCodeAlreadyAdded(codeInfo)) {
-                $(this).find(".geocache-meta").prepend('<img class="cachetur-bmlist-added" src="https://cachetur.no/api/img/cachetur-15-success.png" title="' + i18next.t('sent') + '"> ');
+                $(this).find(".geocache-meta").prepend('<img class="cachetur-bmlist-added" src="https://cachetur.no/api/img/cachetur-15-success.png" title="' + ctTH('sent') + '"> ');
             }
         });
     }, { once: true, timeout: 30000 });
@@ -2424,10 +2453,10 @@ function ctUpdateAddImage(codeAddedTo) {
             // If added → ensure comment + priorities exist (idempotent)
             if (codeIsAdded) {
                 // Comment icon (left: 60px)
-                if (toolbar.find('.cachetur-add-comment[data-code="' + code + '"]').length === 0) {
+                if (toolbar.find('.cachetur-add-comment[data-code="' + ctEsc(code) + '"]').length === 0) {
                     const commentControl = $(
                         '<img src="https://cachetur.no/api/img/cachetur-comment.png" ' +
-                        ' data-code="' + code + '" title="' + i18next.t('comments.add') + '" ' +
+                        ' data-code="' + ctEsc(code) + '" title="' + ctTH('comments.add') + '" ' +
                         ' class="cachetur-add-comment" ' +
                         ' style="position:absolute; top:0; left:60px; cursor:pointer; z-index:2;" />'
                     );
@@ -2478,11 +2507,11 @@ function ctUpdateAddImage(codeAddedTo) {
             if (_ctPage === "gc_geocache") {
                 img.removeClass("cachetur-add-code-error");
                 img.addClass("cachetur-add-code-success");
-                img.html(i18next.t('sent'));
+                img.html(ctTH('sent'));
             } else if (_ctPage === "gc_map_new") {
-                img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + i18next.t('sent'));
+                img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + ctTH('sent'));
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + i18next.t('sent'));
+                img.html('<img src="https://cachetur.no/api/img/cachetur-15-success.png" /> ' + ctTH('sent'));
             } else {
                 // PGC handled above; keep as-is here for other IMG-only pages
                 img.attr("src", "https://cachetur.no/api/img/cachetur-15-success.png");
@@ -2491,10 +2520,10 @@ function ctUpdateAddImage(codeAddedTo) {
 
             // Only create GC comment/priority controls on GC pages (PGC handled above)
             if (_ctPage === "gc_geocache") {
-                if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + code + "']").length === 0) {
+                if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + ctCss(code) + "']").length === 0) {
                     const li = $('<li></li>');
                     // Use href="#" to avoid navigation; delegated handler will catch clicks
-                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + code + '">' + i18next.t('comments.add') + '</a>');
+                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + ctEsc(code) + '">' + ctTH('comments.add') + '</a>');
                     li.append(commentControl);
                     $("#cachetur-controls-container").append(li);
                 }
@@ -2502,9 +2531,9 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
             } else if (_ctPage === "gc_map_new") {
-                if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + code + "']").length === 0) {
+                if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + ctCss(code) + "']").length === 0) {
                     const li = $('<li></li>');
-                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + code + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + i18next.t('comments.add') + ' </a>');
+                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + ctEsc(code) + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + ctTH('comments.add') + ' </a>');
                     li.append(commentControl);
                     $("#cachetur-controls-container").append(li);
                 }
@@ -2512,8 +2541,8 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                if (img.parent().find(".cachetur-add-comment[data-code='" + code + "']").length === 0) {
-                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + code + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + i18next.t('comments.add') + ' </a>');
+                if (img.parent().find(".cachetur-add-comment[data-code='" + ctCss(code) + "']").length === 0) {
+                    const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + ctEsc(code) + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + ctTH('comments.add') + ' </a>');
                     img.parent().append(commentControl);
 
                     // IMPORTANT: bind a direct click handler here (popup may live in another document)
@@ -2534,7 +2563,7 @@ function ctUpdateAddImage(codeAddedTo) {
                             $link.html(
                                 '<img src="https://cachetur.no/api/img/cachetur-comment' +
                                 (ok ? '-success' : '-error') + '.png" /> ' +
-                                i18next.t(ok ? "comments.saved" : "comments.error")
+                                ctTH(ok ? "comments.saved" : "comments.error")
                             );
                         });
 
@@ -2548,20 +2577,20 @@ function ctUpdateAddImage(codeAddedTo) {
             }
         } else {
             if (_ctPage === "gc_geocache") {
-                img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(i18next.t('send'));
+                img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(ctTH('send'));
                 img.parent().parent().find(".cachetur-add-comment").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-1").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-2").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-3").parent().remove();
                 $("#cachetur-found-by-container").remove();
             } else if (_ctPage === "gc_map_new") {
-                img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(i18next.t('send'));
+                img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(ctTH('send'));
                 img.parent().parent().find(".cachetur-add-comment").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-1").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-2").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-3").parent().remove();
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                img.html('<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + i18next.t('send'));
+                img.html('<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH('send'));
                 img.parent().find(".cachetur-add-comment, .cachetur-set-pri-1, .cachetur-set-pri-2, .cachetur-set-pri-3, .cachetur-found-by").remove();
             } else {
                 // PGC: already removed extras above; ensure default send icon
@@ -2600,7 +2629,7 @@ function ctUpdateAddImage(codeAddedTo) {
                         $link.html(
                             '<img src="https://cachetur.no/api/img/cachetur-comment' +
                             (ok ? '-success' : '-error') + '.png" /> ' +
-                            i18next.t(ok ? "comments.saved" : "comments.error")
+                            ctTH(ok ? "comments.saved" : "comments.error")
                         );
                     } else {
                         // Fallback
@@ -2620,37 +2649,37 @@ function ctCreatePriorityControl(img, code, priority) {
     if (_ctPage === "gc_geocache") {
         // GC cache page: use the controls container and avoid duplicates
         const container = $("#cachetur-controls-container");
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + code + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
         if (container.find(selector).length > 0) return;
 
         const li = $('<li></li>');
-        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + code + '">' +
-                    i18next.t('priority.set' + priority) + '</a>');
+        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + ctEsc(code) + '">' +
+                    ctTH('priority.set' + priority) + '</a>');
         li.append(control);
         container.append(li);
 
     } else if (_ctPage === "gc_map_new") {
         // GC new/live map: use the controls container and avoid duplicates
         const container = $("#cachetur-controls-container");
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + code + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
         if (container.find(selector).length > 0) return;
 
         const li = $('<li></li>').insertAfter(".cachetur-add-comment");
-        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + code + '">' +
+        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + ctEsc(code) + '">' +
                     '<img src="https://cachetur.no/api/img/p' + priority + '.png" /> ' +
-                    i18next.t('priority.set' + priority) + '</a>');
+                    ctTH('priority.set' + priority) + '</a>');
         li.append(control);
         container.append(li);
 
     } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
         // GC classic map / GCTour: append next to the "sent" label and avoid duplicates
         const container = img.parent(); // same parent as the "sent" link
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + code + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
         if (container.find(selector).length > 0) return;
 
-        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + code + '">' +
+        control = $('<a href class="cachetur-set-pri-' + priority + '" data-code="' + ctEsc(code) + '">' +
                     '<img src="https://cachetur.no/api/img/p' + priority + '.png" /> ' +
-                    i18next.t('priority.set' + priority) + '</a>');
+                    ctTH('priority.set' + priority) + '</a>');
         container.append(control);
 
     } else {
@@ -2667,12 +2696,12 @@ function ctCreatePriorityControl(img, code, priority) {
             img.css({ position: "absolute", top: 0, left: "20px", cursor: "pointer", zIndex: 2 });
         }
 
-        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + code + '"]';
+        const selector = '.cachetur-set-pri-' + priority + '[data-code="' + ctEsc(code) + '"]';
         if (toolbar.find(selector).length > 0) return;
 
         const left = 60 + priority * 20; // p1=80, p2=100, p3=120
-        control = $('<img src="https://cachetur.no/api/img/p' + priority + '.png" data-code="' + code + '"' +
-                    ' title="' + i18next.t('priority.set' + priority) + '" class="cachetur-set-pri-' + priority + '"' +
+        control = $('<img src="https://cachetur.no/api/img/p' + priority + '.png" data-code="' + ctEsc(code) + '"' +
+                    ' title="' + ctTH('priority.set' + priority) + '" class="cachetur-set-pri-' + priority + '"' +
                     ' style="position:absolute; top:0; left:' + left + 'px; cursor:pointer; z-index:2;" />');
         toolbar.append(control);
     }
@@ -2689,18 +2718,18 @@ function ctCreatePriorityControl(img, code, priority) {
         ctApiCall("planlagt_set_code_priority", { tur: tur, code: priorityCode, priority: priority }, function (data) {
             if (data === "Ok") {
                 if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
-                    priorityImg.addClass("cachetur-set-pri-" + priority + "-success").html(i18next.t('priority.saved'));
+                    priorityImg.addClass("cachetur-set-pri-" + priority + "-success").html(ctTH('priority.saved'));
                 } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                    priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_success.png" /> ' + i18next.t('priority.saved'));
+                    priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_success.png" /> ' + ctTH('priority.saved'));
                 } else {
                     priorityImg.attr("src", "https://cachetur.no/api/img/p" + priority + "_success.png")
                                .attr("title", i18next.t('priority.saved'));
                 }
             } else {
                 if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
-                    priorityImg.addClass("cachetur-set-pri-" + priority + "-error").html(i18next.t('priority.error'));
+                    priorityImg.addClass("cachetur-set-pri-" + priority + "-error").html(ctTH('priority.error'));
                 } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
-                    priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_error.png" /> ' + i18next.t('priority.error'));
+                    priorityImg.html('<img src="https://cachetur.no/api/img/p' + priority + '_error.png" /> ' + ctTH('priority.error'));
                 } else {
                     priorityImg.attr("src", "https://cachetur.no/api/img/p" + priority + "_error.png")
                                .attr("title", i18next.t('priority.error'));
@@ -2724,11 +2753,11 @@ function ctSetIconForCode(code) {
 
         if (foundBy === "") return "";
 
-        const img = $(".cachetur-add-code[data-code='" + code + "']");
+        const img = $(".cachetur-add-code[data-code='" + ctCss(code) + "']");
         if (img.length <= 0) return;
 
         // Avoid duplicates globally and per-popup
-        if ($(".cachetur-found-by[data-code='" + code + "']").length > 0) return;
+        if ($(".cachetur-found-by[data-code='" + ctCss(code) + "']").length > 0) return;
         const content = img.closest('.leaflet-popup-content');
         if (content.find(".cachetur-found-by-container").length > 0) return;
 
@@ -2737,8 +2766,8 @@ function ctSetIconForCode(code) {
             $("#cachetur-found-by-container").remove();
             $("#cachetur-controls-container").parent().append(
                 '<ul id="cachetur-found-by-container">' +
-                    '<li><b><img src="https://cachetur.no/api/img/attfind.png" /> ' + i18next.t('foundby') + '</b></li>' +
-                    '<li>' + foundBy + '</li>' +
+                    '<li><b><img src="https://cachetur.no/api/img/attfind.png" /> ' + ctTH('foundby') + '</b></li>' +
+                    '<li>' + ctEsc(foundBy) + '</li>' +
                 '</ul>'
             );
             return;
@@ -2747,8 +2776,8 @@ function ctSetIconForCode(code) {
             $("#cachetur-found-by-container").remove();
             $("#cachetur-controls-container").parent().append(
                 '<ul id="cachetur-found-by-container">' +
-                    '<li><b><img src="https://cachetur.no/api/img/attfind.png" /> ' + i18next.t('foundby') + '</b></li>' +
-                    '<li>' + foundBy + '</li>' +
+                    '<li><b><img src="https://cachetur.no/api/img/attfind.png" /> ' + ctTH('foundby') + '</b></li>' +
+                    '<li>' + ctEsc(foundBy) + '</li>' +
                 '</ul>'
             );
             return;
@@ -2757,7 +2786,7 @@ function ctSetIconForCode(code) {
             img.closest(".map-item").find(".cachetur-found-by-container").remove();
             img.closest(".map-item").append(
                 '<div class="links Clear cachetur-found-by-container">' +
-                    '<b><img src="https://cachetur.no/api/img/attfind.png" /> ' + i18next.t('foundby') + '</b> ' + foundBy +
+                    '<b><img src="https://cachetur.no/api/img/attfind.png" /> ' + ctTH('foundby') + '</b> ' + ctEsc(foundBy) +
                 '</div>'
             );
             return;
@@ -2773,7 +2802,7 @@ function ctSetIconForCode(code) {
             '     style="display:block; clear:both; margin-top:4px; position:relative; z-index:2; ' +
             '            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' +
                 '<b><img src="https://cachetur.no/api/img/attfind.png" style="vertical-align:text-bottom; margin-right:4px;" /> ' +
-                i18next.t('foundby') + '</b> ' + foundBy +
+                ctTH('foundby') + '</b> ' + ctEsc(foundBy) +
             '</div>'
         );
 
@@ -2857,9 +2886,9 @@ GM_xmlhttpRequest({
         }
 
         if (nbDT != "0") {
-            $("#ctl00_ContentBody_diffTerr").before("<div> " + i18next.t('dt.you') + "   "+nbDT+" " + i18next.t('dt.caches') + "</div><br>");
+            $("#ctl00_ContentBody_diffTerr").before("<div> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br>");
         } else {
-            $("#ctl00_ContentBody_diffTerr").before('<div><strong>' + i18next.t('dt.new') + '</strong></p></div><br>');
+            $("#ctl00_ContentBody_diffTerr").before('<div><strong>' + ctTH('dt.new') + '</strong></p></div><br>');
             $("#ctl00_ContentBody_uxLegendScale").attr("style","background-color: lightgreen");
             $("#ctl00_ContentBody_Localize12").attr("style","background-color: lightgreen");
         }
@@ -2893,14 +2922,14 @@ GM_xmlhttpRequest({
 
         if (nbDT != "0") {
             if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            $("div.cache-preview-action-menu").append("<div> " + i18next.t('dt.you') + "   "+nbDT+" " + i18next.t('dt.caches') + "</div><br>");
+            $("div.cache-preview-action-menu").append("<div> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br>");
             }
-            $("div.header-top").append("<div> " + i18next.t('dt.you') + "   "+nbDT+" " + i18next.t('dt.caches') + "</div><br>");
+            $("div.header-top").append("<div> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br>");
         } else {
             if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            $("div.cache-preview-action-menu").append("<div>" + i18next.t('dt.new') + "</div>");
+            $("div.cache-preview-action-menu").append("<div>" + ctTH('dt.new') + "</div>");
             }
-            $("div.header-top").append("<div>" + i18next.t('dt.new') + "</div>");
+            $("div.header-top").append("<div>" + ctTH('dt.new') + "</div>");
         }
     }
           });
@@ -2938,9 +2967,9 @@ GM_xmlhttpRequest({
         }
 
         if (nbDT != "0") {
-            $("#gmCacheInfo").append("<div>" + i18next.t('dt.you') + " "+nbDT+" " + i18next.t('dt.caches') + "</div>");
+            $("#gmCacheInfo").append("<div>" + ctTH('dt.you') + " " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div>");
         } else {
-            $("#gmCacheInfo").append("<div>" + i18next.t('dt.new') + "</div>");
+            $("#gmCacheInfo").append("<div>" + ctTH('dt.new') + "</div>");
 
          }
     }
@@ -2987,9 +3016,9 @@ GM_xmlhttpRequest({
         // Rydd evt. forrige og vis tekst
         $("#gmCacheInfo .ct-dtinfo").remove();
         if (nbDT !== "0") {
-          $("#gmCacheInfo").append('<div class="ct-dtinfo">' + i18next.t('dt.you') + ' ' + nbDT + ' ' + i18next.t('dt.caches') + '</div>');
+          $("#gmCacheInfo").append('<div class="ct-dtinfo">' + ctTH('dt.you') + ' ' + ctEsc(nbDT) + ' ' + ctTH('dt.caches') + '</div>');
         } else {
-          $("#gmCacheInfo").append('<div class="ct-dtinfo">' + i18next.t('dt.new') + '</div>');
+          $("#gmCacheInfo").append('<div class="ct-dtinfo">' + ctTH('dt.new') + '</div>');
         }
       }
     });
