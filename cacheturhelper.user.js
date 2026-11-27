@@ -41,8 +41,8 @@
 // @require         https://code.jquery.com/jquery-3.7.1.min.js#sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
 // @require         https://cdn.jsdelivr.net/npm/i18next@22.4.9/i18next.min.js#sha256-tDDMktxs9DbkYRFPruNzdRtJMQITfnIsf9wYxbgk7vM=
 // @require         https://cdn.jsdelivr.net/npm/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js#sha256-XqGl/AmtYWC7HXDBo3qLWyLe9QvgNcbYXIkAW86/AQw=
-// @updateURL       https://github.com/cachetur-no/cachetur-assistant/blob/master/cacheturhelper.meta.js
-// @downloadURL     https://github.com/cachetur-no/cachetur-assistant/raw/master/cacheturhelper.user.js
+// @updateURL       https://raw.githubusercontent.com/cachetur-no/cachetur-assistant/master/cacheturhelper.meta.js
+// @downloadURL     https://raw.githubusercontent.com/cachetur-no/cachetur-assistant/master/cacheturhelper.user.js
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues
 // ==/UserScript==
 
@@ -400,7 +400,11 @@ if (typeof _ctPage !== 'undefined' && (_ctPage === 'gc_map_new' || _ctPage === '
 (function () {
   // Use the RAW host to avoid redirect blocks (remember @connect raw.githubusercontent.com)
   const README_RAW_URL = "https://raw.githubusercontent.com/cachetur-no/cachetur-assistant/refs/heads/master/README.md";
-  const CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
+  // Fallbacks for managers whose GM_info lacks the URLs (same as @updateURL/@downloadURL)
+  const META_URL = "https://raw.githubusercontent.com/cachetur-no/cachetur-assistant/master/cacheturhelper.meta.js";
+  const DOWNLOAD_URL = "https://raw.githubusercontent.com/cachetur-no/cachetur-assistant/master/cacheturhelper.user.js";
+  const CHECK_INTERVAL = 24 * 60 * 60 * 1000; // at most once a day, shared by all tabs
+  const LAST_CHECK_KEY = "ct_last_update_check"; // timestamp of the last check in any tab
   const LAST_NOTIFIED_KEY = "ct_last_notified_ver"; // {version:string, at:number}
   const REMIND_AFTER_MS = 24 * 60 * 60 * 1000; // remind again after 24h
 
@@ -423,8 +427,10 @@ if (typeof _ctPage !== 'undefined' && (_ctPage === 'gc_map_new' || _ctPage === '
       GM_xmlhttpRequest({
         method:"GET", url,
         headers: { "Accept": "text/plain; charset=utf-8" },
+        timeout: 30000,
         onload:res=>res.status===200 ? resolve(res.responseText) : reject(new Error("HTTP "+res.status)),
-        onerror:e=>reject(e)
+        onerror:e=>reject(e),
+        ontimeout:()=>reject(new Error("timeout"))
       });
     });
   }
@@ -531,8 +537,8 @@ function extractReleaseNotes(mdText, version) {
 
   async function checkForUpdates(){
     try{
-      const updateURL   = GM_info.script.updateURL;
-      const downloadURL = GM_info.script.downloadURL;
+      const updateURL   = GM_info.script.updateURL || META_URL;
+      const downloadURL = GM_info.script.downloadURL || DOWNLOAD_URL;
       const current     = GM_info.script.version;
       console.log(`[Cachetur/update] Checking… current=${current}`);
       if (!updateURL){ console.warn("[Cachetur/update] No updateURL in metadata"); return; }
@@ -578,9 +584,19 @@ function extractReleaseNotes(mdText, version) {
     }
   }
 
-  // small delay so <body> exists; then poll hourly
-  setTimeout(checkForUpdates, 2000);
-  setInterval(checkForUpdates, CHECK_INTERVAL);
+  // Check when the last check in any tab is a day old. The timestamp is claimed before fetching, so other tabs
+  // (and this one) skip until the next day; a tab that stays open looks again every hour (no request until due).
+  function checkIfDue(){
+    const last = Number(GM_getValue(LAST_CHECK_KEY, 0)) || 0;
+    const now = Date.now();
+    if (now - last < CHECK_INTERVAL && last <= now) return;
+    GM_setValue(LAST_CHECK_KEY, now);
+    checkForUpdates();
+  }
+
+  // small delay so <body> exists
+  setTimeout(checkIfDue, 2000);
+  setInterval(checkIfDue, 60 * 60 * 1000);
 })();
 /// End of version check/update
 
