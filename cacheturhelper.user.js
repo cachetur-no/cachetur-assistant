@@ -1138,6 +1138,147 @@ function ctPrependToHeader2(data) {
   }
 }
 
+// ---- the trip toolbar in the site's header ----
+// One compact row: logo, label, trip, count and four icon buttons. All of its CSS is scoped under
+// #cachetur-header.ct-toolbar, so nothing else on geocaching.com or Project-GC changes; ct-theme-dark/-light picks
+// light-on-dark colours (geocaching.com's green header) or dark-on-light ones (Project-GC's light navbar).
+
+// 24x24 line icons, drawn with the text colour.
+const CT_TOOLBAR_ICONS = {
+  open: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  showonmap: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  fitroute: '<path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/><path d="M8 15.5l2.5-3.5 3 2 2.5-3.5"/>'
+};
+
+// A toolbar button; `label` is already HTML-escaped (ctTH) and is both the tooltip and the accessible name.
+function ctToolbarButton(id, icon, label) {
+  return '<button id="' + id + '" type="button" class="cachetur-menu-button ct-btn" title="' + label + '" aria-label="' + label + '">' +
+    '<svg class="ct-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + CT_TOOLBAR_ICONS[icon] + '</svg></button>';
+}
+
+// The full name of the selected trip as the select's tooltip (a long name is cut off with an ellipsis).
+function ctSyncTripTitle() {
+  const sel = document.getElementById("cachetur-tur-valg");
+  if (!sel) return;
+  const option = sel.options[sel.selectedIndex];
+  sel.title = option ? option.text : "";
+}
+
+// "dark" for a dark header behind the toolbar, else "light". geocaching.com's header is always green; elsewhere
+// (Project-GC in its light or dark theme, cachetur.no) the first opaque background behind the toolbar decides.
+function ctToolbarTheme(el) {
+  if (_ctPage.indexOf("gc_") === 0) return "dark";
+  for (let node = el ? el.parentElement : null; node && node !== document.documentElement; node = node.parentElement) {
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/.exec(getComputedStyle(node).backgroundColor || "");
+    if (!m) continue;
+    const alpha = m[4] === undefined ? 1 : parseFloat(m[4]) / (m[5] ? 100 : 1);
+    if (alpha < 0.5) continue;
+    const luminance = (0.299 * parseFloat(m[1]) + 0.587 * parseFloat(m[2]) + 0.114 * parseFloat(m[3])) / 255;
+    return luminance < 0.5 ? "dark" : "light";
+  }
+  return "light";
+}
+
+// Gives the injected toolbar its theme (and its CSS, once).
+function ctStyleToolbar() {
+  ctInstallToolbarCss();
+  const el = document.getElementById("cachetur-header");
+  if (!el) return;
+  el.classList.add("ct-toolbar");
+  el.classList.remove("ct-theme-dark", "ct-theme-light");
+  el.classList.add("ct-theme-" + ctToolbarTheme(el));
+}
+
+let _ctToolbarCss = false;
+function ctInstallToolbarCss() {
+  if (_ctToolbarCss || document.getElementById("cachetur-toolbar-css")) return;
+  _ctToolbarCss = true;
+  // !important where the host's own rules (navbar, button and select styles, older #cachetur-header rules) would win.
+  const style = GM_addStyle(`
+    #cachetur-header.ct-toolbar {
+      display: inline-flex !important; flex-wrap: nowrap !important; align-items: center !important; align-self: center !important;
+      gap: 8px !important; box-sizing: border-box !important; min-width: 0 !important; max-width: 100% !important;
+      height: auto !important; margin: 0 8px !important; padding: 4px 0 !important; float: none !important;
+      list-style: none !important; white-space: nowrap !important; vertical-align: middle;
+      font-size: 13px !important; line-height: 1.2 !important; font-weight: 400;
+    }
+    #cachetur-header.ct-toolbar::marker { content: none; }
+    #cachetur-header.ct-toolbar *, #cachetur-header.ct-toolbar *::before, #cachetur-header.ct-toolbar *::after { box-sizing: border-box; }
+    #cachetur-header.ct-toolbar #cachetur-header-text {
+      display: inline-flex !important; align-items: center !important; gap: 6px !important; flex: 0 0 auto;
+      float: none !important; margin: 0 !important; padding: 0 !important;
+    }
+    #cachetur-header.ct-toolbar .ct-logo { display: block !important; height: 20px !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; }
+    #cachetur-header.ct-toolbar .ct-label { font-weight: 600; }
+    #cachetur-header.ct-toolbar .ct-select-wrap { position: relative; display: inline-flex !important; align-items: center; flex: 0 1 auto; min-width: 0; margin: 0 !important; padding: 0 !important; }
+    #cachetur-header.ct-toolbar .ct-select-wrap::after {
+      content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
+      border-right: 2px solid #6b7280; border-bottom: 2px solid #6b7280; transform: rotate(45deg); pointer-events: none;
+    }
+    #cachetur-header.ct-toolbar #cachetur-tur-valg {
+      -webkit-appearance: none !important; -moz-appearance: none !important; appearance: none !important;
+      display: block !important; float: none !important; flex: 1 1 auto; width: auto !important; min-width: 90px !important; max-width: 240px !important;
+      height: 30px !important; margin: 0 !important; padding: 0 28px 0 10px !important;
+      border: 1px solid #d1d5db !important; border-radius: 8px !important; box-shadow: none !important;
+      background: #fff !important; color: #1f2937 !important; font: inherit !important; line-height: 28px !important;
+      overflow: hidden !important; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; outline: none;
+    }
+    #cachetur-header.ct-toolbar #cachetur-tur-valg option { color: #1f2937; background: #fff; }
+    #cachetur-header.ct-toolbar #cachetur-tur-valg:hover { border-color: #9ca3af !important; }
+    #cachetur-header.ct-toolbar #cachetur-tur-valg:focus-visible { border-color: #1f7a4d !important; box-shadow: 0 0 0 2px rgba(31,122,77,.35) !important; }
+    #cachetur-header.ct-toolbar .ct-count {
+      display: inline-flex !important; align-items: center; justify-content: center; flex: 0 0 auto;
+      min-width: 22px; height: 20px; margin: 0 !important; padding: 0 7px !important; border-radius: 10px;
+      font-size: 12px !important; font-weight: 700; line-height: 1 !important; font-variant-numeric: tabular-nums;
+    }
+    #cachetur-header.ct-toolbar .ct-count:has(> #cachetur-tur-antall:empty) { display: none !important; }
+    #cachetur-header.ct-toolbar .ct-actions { display: inline-flex !important; align-items: center; gap: 4px; flex: 0 0 auto; margin: 0 !important; padding: 0 !important; }
+    #cachetur-header.ct-toolbar .ct-btn {
+      display: inline-flex !important; align-items: center !important; justify-content: center !important; flex: 0 0 auto;
+      width: 30px !important; height: 30px !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important;
+      border: 1px solid transparent !important; border-radius: 8px !important; box-shadow: none !important; float: none !important;
+      background: transparent !important; line-height: 0 !important; cursor: pointer; outline: none;
+      transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+    }
+    #cachetur-header.ct-toolbar .ct-btn .ct-icon { display: block !important; width: 16px !important; height: 16px !important; margin: 0 !important; }
+    #cachetur-header.ct-toolbar .ct-btn .ct-icon, #cachetur-header.ct-toolbar .ct-btn .ct-icon * { fill: none !important; stroke: currentColor !important; }
+    #cachetur-header.ct-toolbar .ct-btn:disabled { opacity: .4; cursor: default; }
+
+    /* Dark header (geocaching.com): light on dark */
+    #cachetur-header.ct-toolbar.ct-theme-dark #cachetur-header-text { color: #fff !important; }
+    #cachetur-header.ct-toolbar.ct-theme-dark #cachetur-tur-valg { border-color: transparent !important; }
+    #cachetur-header.ct-toolbar.ct-theme-dark #cachetur-tur-valg:focus-visible { box-shadow: 0 0 0 2px #fff !important; }
+    #cachetur-header.ct-toolbar.ct-theme-dark .ct-count { background: #fff; color: #02663a; }
+    #cachetur-header.ct-toolbar.ct-theme-dark .ct-btn { color: #fff !important; background: rgba(255,255,255,.08) !important; border-color: rgba(255,255,255,.45) !important; }
+    #cachetur-header.ct-toolbar.ct-theme-dark .ct-btn:hover:not(:disabled) { background: rgba(255,255,255,.22) !important; border-color: rgba(255,255,255,.8) !important; }
+    #cachetur-header.ct-toolbar.ct-theme-dark .ct-btn:focus-visible { outline: 2px solid #fff !important; outline-offset: 1px; }
+
+    /* Light header (Project-GC, cachetur.no): dark on light */
+    #cachetur-header.ct-toolbar.ct-theme-light #cachetur-header-text { color: #1f2937 !important; }
+    #cachetur-header.ct-toolbar.ct-theme-light .ct-count { background: #1f7a4d; color: #fff; }
+    #cachetur-header.ct-toolbar.ct-theme-light .ct-btn { color: #374151 !important; background: #fff !important; border-color: #d1d5db !important; }
+    #cachetur-header.ct-toolbar.ct-theme-light .ct-btn:hover:not(:disabled) { color: #111827 !important; background: #f3f4f6 !important; border-color: #9ca3af !important; }
+    #cachetur-header.ct-toolbar.ct-theme-light .ct-btn:focus-visible { outline: 2px solid #1f7a4d !important; outline-offset: 1px; }
+
+    /* Narrow windows: drop the label, then make the trip list and buttons smaller */
+    @media (max-width: 1200px) {
+      #cachetur-header.ct-toolbar .ct-label { display: none !important; }
+    }
+    @media (max-width: 900px) {
+      #cachetur-header.ct-toolbar { gap: 6px !important; margin: 0 4px !important; }
+      #cachetur-header.ct-toolbar #cachetur-tur-valg { max-width: 160px !important; }
+    }
+    @media (max-width: 600px) {
+      #cachetur-header.ct-toolbar #cachetur-tur-valg { max-width: 120px !important; min-width: 70px !important; height: 28px !important; line-height: 26px !important; }
+      #cachetur-header.ct-toolbar .ct-btn { width: 28px !important; height: 28px !important; }
+      #cachetur-header.ct-toolbar .ct-actions { gap: 2px; }
+    }
+  `);
+  try { if (style && style.nodeType === 1) style.id = "cachetur-toolbar-css"; } catch (e) { /* not an element in this manager */ }
+}
+
 function ctCreateTripList() {
   console.log("ctCreateTripList: start; user =", _ctCacheturUser || "(empty)", "page =", _ctPage);
 
@@ -1169,19 +1310,22 @@ function ctCreateTripList() {
       $sel.html(optionsHtml);
     }
 
-    // HTML for the header (markup only)
+    // HTML for the header (markup only): logo and label, trip, count, buttons in one row (ctInstallToolbarCss)
+    const addTo = ctTH('menu.addto');
     const headerHtml =
-      '<li id="cachetur-header">' +
-      '  <span id="cachetur-header-text">' +
-      '    <img src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" title="' + ctTH('menu.loggedinas') + ' ' + ctEsc(_ctCacheturUser) + '"/> ' +
-           ctTH('menu.addto') +
-      '  </span>' +
-      '  <select id="cachetur-tur-valg">' + optionsHtml + '</select>' +
-      '  <button id="cachetur-tur-open" class="cachetur-menu-button" type="button" title="' + ctTH('menu.opentrip') + '"><img src="https://cachetur.no/api/img/arrow.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-refresh" type="button" class="cachetur-menu-button" title="' + ctTH('menu.refresh') + '"><img src="https://cachetur.no/api/img/refresh.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-add-ct-caches" type="button" class="cachetur-menu-button" title="' + ctTH('menu.showonmap') + '"><img src="https://cachetur.no/api/img/map.png" style="height:16px;"/></button>' +
-      '  <button id="cachetur-tur-fitbounds" class="cachetur-menu-button" type="button" title="' + ctTH('menu.fitroute') + '"><img src="https://cachetur.no/api/img/zoom.png" style="height:16px;"/></button>' +
-      '  <span id="cachetur-tur-antall-container">(<span id="cachetur-tur-antall"></span>)</span>' +
+      '<li id="cachetur-header" class="ct-toolbar">' +
+      '<span id="cachetur-header-text">' +
+      '<img class="ct-logo" src="https://cachetur.net/img/logo_top.png" alt="cachetur.no" title="' + ctTH('menu.loggedinas') + ' ' + ctEsc(_ctCacheturUser) + '"/>' +
+      '<span class="ct-label">' + addTo + '</span>' +
+      '</span>' +
+      '<span class="ct-select-wrap"><select id="cachetur-tur-valg" aria-label="' + addTo + '">' + optionsHtml + '</select></span>' +
+      '<span id="cachetur-tur-antall-container" class="ct-count" aria-live="polite"><span id="cachetur-tur-antall"></span></span>' +
+      '<span class="ct-actions">' +
+        ctToolbarButton('cachetur-tur-open', 'open', ctTH('menu.opentrip')) +
+        ctToolbarButton('cachetur-tur-refresh', 'refresh', ctTH('menu.refresh')) +
+        ctToolbarButton('cachetur-tur-add-ct-caches', 'showonmap', ctTH('menu.showonmap')) +
+        ctToolbarButton('cachetur-tur-fitbounds', 'fitroute', ctTH('menu.fitroute')) +
+      '</span>' +
       '</li>';
 
     function bindHeaderEvents() {
@@ -1189,6 +1333,7 @@ function ctCreateTripList() {
       if (!$tripSelector.length) return;
 
       /// no trips → disable buttons and done
+      ctSyncTripTitle();
       if (!hasTrips) {
         $("#cachetur-tur-open,#cachetur-tur-refresh,#cachetur-tur-add-ct-caches,#cachetur-tur-fitbounds").prop('disabled', true);
         $("#cachetur-tur-antall").text("0");
@@ -1205,6 +1350,7 @@ function ctCreateTripList() {
         GM_setValue("cachetur_selected_trip", storedTrip);
       }
       $tripSelector.val(storedTrip);
+      ctSyncTripTitle();
 
       // load data for selected trip
       ctGetAddedCodes(storedTrip);
@@ -1216,6 +1362,7 @@ function ctCreateTripList() {
 
       $tripSelector.on("change", function () {
         const id = $tripSelector.val();
+        ctSyncTripTitle();
         ctGetAddedCodes(id);
         ctGetTripRoute(id);
         GM_setValue("cachetur_selected_trip", id);
@@ -1232,7 +1379,7 @@ function ctCreateTripList() {
 
       $("#cachetur-tur-refresh").on("click", function () {
         const id = $tripSelector.val();
-        $("#cachetur-tur-antall").text("Loading");
+        $("#cachetur-tur-antall").text("\u2026");
 
         ctApiCall("planlagt_list_editable", {}, function (avail, error) {
           if (ctIsServiceError(error)) ctNotifyApiError(error);
@@ -1249,6 +1396,7 @@ function ctCreateTripList() {
               GM_setValue("cachetur_selected_trip", next);
             }
             $tripSelector.val(next);
+            ctSyncTripTitle();
             $("#cachetur-tur-open,#cachetur-tur-add-ct-caches").prop('disabled', false);
             ctGetAddedCodes(next);
             ctGetTripRoute(next);
@@ -1258,6 +1406,7 @@ function ctCreateTripList() {
             _ctCodesAdded = [];
             _ctCodesTrip = null;
             ctUpdateAddImage();
+            ctSyncTripTitle();
             $("#cachetur-tur-antall").text("0");
           }
           GM_setValue("cachetur_last_action", Date.now());
@@ -1289,6 +1438,7 @@ function ctCreateTripList() {
       const useOldTopbar = ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]);
       if (useOldTopbar) ctPrependToHeader2(headerHtml);
       else ctPrependToHeader(headerHtml);
+      ctStyleToolbar();
       bindHeaderEvents();
     }
 
