@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.1
+// @version         4.0.2
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -1506,9 +1506,34 @@ function ctGetAddedCodes(id) {
     );
 }
 
+// Counts route requests, so an answer for a trip/list that is no longer selected is ignored.
+let _ctRouteRequest = 0;
+
+// Removes the previous trip's route, waypoints and cache markers from the map.
+function ctClearTripLayers(unsafeLeafletObject) {
+    ["cacheturRouteLayer", "cacheturWaypointsLayer", "cacheturCacheLayer"].forEach(function (name) {
+        try {
+            if (unsafeWindow[name]) {
+                unsafeLeafletObject.removeLayer(unsafeWindow[name]);
+            }
+        } catch (e) {
+            console.warn("[Cachetur] Could not remove " + name + ":", e);
+        }
+        unsafeWindow[name] = null;
+    });
+}
+
 function ctGetTripRoute(id) {
+    const request = ++_ctRouteRequest;
     if (!id || id.endsWith('L')) {
+        // A list (or nothing) is selected: it has no route, so clear the previous trip's layers.
         $("#cachetur-tur-fitbounds").prop('disabled', true);
+        $("#cachetur-tur-add-ct-caches").prop('disabled', true);
+        ctWhenLeafletMap(function (unsafeLeafletObject) {
+            if (unsafeLeafletObject && request === _ctRouteRequest) {
+                ctClearTripLayers(unsafeLeafletObject);
+            }
+        });
         return;
     }
 
@@ -1521,14 +1546,17 @@ function ctGetTripRoute(id) {
             console.log("ERROR: Can't find leaflet object");
             return;
         }
-        ctDrawTripRoute(id, unsafeLeafletObject);
+        if (request !== _ctRouteRequest) return;
+        ctDrawTripRoute(id, unsafeLeafletObject, request);
     });
 }
 
-function ctDrawTripRoute(id, unsafeLeafletObject) {
-    if (unsafeWindow.cacheturCacheLayer) {
-        unsafeLeafletObject.removeLayer(unsafeWindow.cacheturCacheLayer);
-    }
+function ctDrawTripRoute(id, unsafeLeafletObject, request) {
+    // Clear the previous trip at once, also when the new one has no route or waypoints.
+    ctClearTripLayers(unsafeLeafletObject);
+    const isCurrent = function () {
+        return request === undefined || request === _ctRouteRequest;
+    };
 
     console.log("Attempting to fetch route for selected trip");
 
@@ -1536,8 +1564,10 @@ function ctDrawTripRoute(id, unsafeLeafletObject) {
             "tur": id
         },
         function(data) {
+            if (!isCurrent()) return;
             if (unsafeWindow.cacheturRouteLayer) {
                 unsafeLeafletObject.removeLayer(unsafeWindow.cacheturRouteLayer);
+                unsafeWindow.cacheturRouteLayer = null;
             }
 
             if (data.length <= 0) {
@@ -1567,8 +1597,10 @@ function ctDrawTripRoute(id, unsafeLeafletObject) {
             "tur": id
         },
         function(data) {
+            if (!isCurrent()) return;
             if (unsafeWindow.cacheturWaypointsLayer) {
                 unsafeLeafletObject.removeLayer(unsafeWindow.cacheturWaypointsLayer);
+                unsafeWindow.cacheturWaypointsLayer = null;
             }
 
             if (data.length <= 0) {

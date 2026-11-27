@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.2
+
+Friday 27. Nov 2026 13:05
+
+- When you switch to a list, or to a trip without a route, the previous trip's route, waypoints and cache markers are removed from the map
+
 ### Version 4.0.1
 
 Friday 27. Nov 2026 12:15
