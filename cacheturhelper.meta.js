@@ -32,16 +32,16 @@
 // @grant           GM_getValue
 // @grant           GM_openInTab
 // @grant           GM_registerMenuCommand
+// @grant           GM_unregisterMenuCommand
+// @grant           GM_deleteValue
 // @grant           GM_addStyle
 // @grant           unsafeWindow
 // @run-at          document-end
 // @copyright       2017+, cachetur.no
-// @require         https://raw.githubusercontent.com/cghove/GM_config/master/gm_config.js
-// @require         https://code.jquery.com/jquery-latest.js
+// @require         https://code.jquery.com/jquery-3.7.1.min.js#sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
 // @require         https://unpkg.com/i18next@22.4.9/i18next.min.js
 // @require         https://unpkg.com/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js
 // @require         https://unpkg.com/i18next-browser-languagedetector@7.0.1/i18nextBrowserLanguageDetector.js
-// @require         https://gist.github.com/raw/2625891/waitForKeyElements.js
 // @updateURL       https://github.com/cachetur-no/cachetur-assistant/blob/master/cacheturhelper.meta.js
 // @downloadURL     https://github.com/cachetur-no/cachetur-assistant/raw/master/cacheturhelper.user.js
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues

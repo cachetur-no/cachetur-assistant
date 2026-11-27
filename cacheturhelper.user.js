@@ -32,16 +32,16 @@
 // @grant           GM_getValue
 // @grant           GM_openInTab
 // @grant           GM_registerMenuCommand
+// @grant           GM_unregisterMenuCommand
+// @grant           GM_deleteValue
 // @grant           GM_addStyle
 // @grant           unsafeWindow
 // @run-at          document-end
 // @copyright       2017+, cachetur.no
-// @require         https://raw.githubusercontent.com/cghove/GM_config/master/gm_config.js
-// @require         https://code.jquery.com/jquery-latest.js
+// @require         https://code.jquery.com/jquery-3.7.1.min.js#sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
 // @require         https://unpkg.com/i18next@22.4.9/i18next.min.js
 // @require         https://unpkg.com/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js
 // @require         https://unpkg.com/i18next-browser-languagedetector@7.0.1/i18nextBrowserLanguageDetector.js
-// @require         https://gist.github.com/raw/2625891/waitForKeyElements.js
 // @updateURL       https://github.com/cachetur-no/cachetur-assistant/blob/master/cacheturhelper.meta.js
 // @downloadURL     https://github.com/cachetur-no/cachetur-assistant/raw/master/cacheturhelper.user.js
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues
@@ -57,7 +57,49 @@ function ctInsert(data, $target, mode) {
     }
 }
 
-/* globals jQuery, $, waitForKeyElements, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, exportFunction, gm_config */
+// Calls callback($element) once for every element matching `selector`: those already in the page and those added later.
+// options.once: stop after the first element; options.timeout: stop watching after that many ms (0/absent: keep watching).
+// Returns { disconnect() }. Replaces the unpinned waitForKeyElements @require.
+function ctWaitForElements(selector, callback, options) {
+    const opts = options || {};
+    const seen = new WeakSet();
+    let observer = null;
+    let timer = null;
+    let pending = false;
+    let stopped = false;
+    const stop = function () {
+        stopped = true;
+        if (observer) observer.disconnect();
+        if (timer) clearTimeout(timer);
+        observer = null;
+        timer = null;
+    };
+    const scan = function () {
+        pending = false;
+        if (stopped) return;
+        let nodes;
+        try { nodes = document.querySelectorAll(selector); } catch (e) { console.warn("[Cachetur] Bad selector " + selector, e); stop(); return; }
+        for (const el of nodes) {
+            if (seen.has(el)) continue;
+            seen.add(el);
+            try { callback($(el)); } catch (e) { console.warn("[Cachetur] Callback for " + selector + " failed:", e); }
+            if (opts.once) { stop(); return; }
+        }
+    };
+    scan();
+    if (!stopped) {
+        observer = new MutationObserver(function () {
+            if (pending) return;
+            pending = true;
+            setTimeout(scan, 50); // one scan per burst of DOM changes
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        if (opts.timeout > 0) timer = setTimeout(stop, opts.timeout);
+    }
+    return { disconnect: stop };
+}
+
+/* globals jQuery, $, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, exportFunction */
 
 this.$ = this.jQuery = jQuery.noConflict(true);
 let _ctCacheturUser = "";
@@ -84,6 +126,9 @@ let _ctPgcFlushTimer = null;
 let _ctPgcMapLogged = false;
 
 console.log("Starting Cacheturassistenten V. " + GM_info.script.version);
+
+// Left behind by the "search this area" rate limiter removed in 4.0.0
+try { GM_deleteValue("search_this_area_times"); } catch (e) { /* ignore */ }
 
 
 // --- page detection ---
@@ -515,88 +560,77 @@ function extractReleaseNotes(mdText, version) {
 })();
 /// End of version check/update
 
-   //Fill Menu
-function ctStartmenu() {
-    // Check if GM_config is available
-    if (typeof GM_config !== "undefined") {
-        // Initialize the configuration menu
-        GM_config.init({
-            'id': 'MyConfig',
-            'title': i18next.t('edit.assistant') + ' ' + i18next.t('edit.settings') + '<br>',
-            'fields': {
-                'uc1': {
-                    'label': '<b>' + i18next.t('edit.toggle') + '</b><br><i class="small">' + i18next.t('edit.default') + ' ' + i18next.t('edit.off') + '</i>',
-                    'type': 'checkbox',
-                    'default': false
-                },
-                'uc2': {
-                    'label': '<b>' + i18next.t('edit.open') + '</b><br>' + i18next.t('edit.warning') + '</b><br><i class="small">' + i18next.t('edit.default') + ' ' + i18next.t('edit.off') + '</i>',
-                    'type': 'checkbox',
-                    'default': false
-                },
-                'uc3': {
-                    'label': '<b>' + i18next.t('edit.dt') + '</b><br><i class="small">' + i18next.t('edit.default') + ' ' + i18next.t('edit.off') + '</i>',
-                    'type': 'checkbox',
-                    'default': false
-                }
-            },
-        });
+// --- Settings (userscript manager menu) ---
+// Stored like GM_config stored them (one JSON object under "MyConfig"), so users keep their choices.
+// All settings default to off.
+const CT_SETTINGS_KEY = "MyConfig";
+const CT_SETTINGS = [
+    { id: "uc1", labels: ["edit.toggle"] },              // copy posted coordinates button (cache page)
+    { id: "uc2", labels: ["edit.open", "edit.warning"] }, // open description links in new tabs (cache page)
+    { id: "uc3", labels: ["edit.dt"] }                   // D/T info
+];
+const _ctMenuIds = [];
 
-        // Register the menu command to open the configuration
-        GM_registerMenuCommand(GM_info.script.name + i18next.t('edit.configure'), function() {
-            GM_config.open();
-        }, "C");
-
-        // Retrieve user selections
-        var uc1 = GM_config.get("uc1");
-        var uc2 = GM_config.get("uc2");
-        var uc3 = GM_config.get("uc3");
-
-        // Execute functions based on user selections
-        if (uc1) {
-            updatecoord(); // Call the function related to uc1
-        }
-
-        if (uc2) {
-            open_new_page(); // Call the function related to uc2
-        }
-
-        if (uc3) {
-            // Set up a condition to call the function related to uc3
-            var existCondition = setInterval(function() {
-                if ($('#cachetur-tur-valg').length) {
-                    clearInterval(existCondition);
-                    tvinfo(); // Call the function related to uc3
-                }
-            }, 100);
-        }
-    } else {
-        // Handle the case where GM_config is not available
-        console.log("Could not load GM_config! External resource may be temporarily down. Using default settings for now.", 1, "error");
-        GM_registerMenuCommand(GM_info.script.name + ' Settings', function() {
-            console.log("Could not load GM_config! External resource may be temporarily down. Using default settings for now.");
-        });
+function ctReadSettings() {
+    try {
+        const raw = GM_getValue(CT_SETTINGS_KEY, "{}");
+        const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+        return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+        return {};
     }
 }
 
-  // open new page
-    function open_new_page() {
-        var existCondition = setInterval(function() {
- if ($('#cachetur-tur-valg').length) {
-    clearInterval(existCondition);
-    var addresses = document.querySelectorAll("#ctl00_ContentBody_LongDescription a")
+function ctSetting(id) {
+    return ctReadSettings()[id] === true;
+}
 
-for (var i = 0; i < addresses.length; i++) {
-  addresses[i].addEventListener("click", function() {
-    event.stopImmediatePropagation();
-  },true);
-  addresses[i].setAttribute('target', '_blank');
-};
- }
-}, 100);
+function ctSaveSetting(id, value) {
+    const obj = ctReadSettings();
+    obj[id] = !!value;
+    GM_setValue(CT_SETTINGS_KEY, JSON.stringify(obj));
+}
+
+// One menu entry per setting, "☑"/"☐" showing its state; a click toggles it (applies on the next page load).
+function ctRegisterSettingsMenu() {
+    if (typeof GM_registerMenuCommand !== "function") return;
+    if (typeof GM_unregisterMenuCommand === "function") {
+        _ctMenuIds.splice(0).forEach(function (id) {
+            try { GM_unregisterMenuCommand(id); } catch (e) { /* ignore */ }
+        });
+    }
+    CT_SETTINGS.forEach(function (setting) {
+        const on = ctSetting(setting.id);
+        const label = (on ? "☑ " : "☐ ") + setting.labels.map(function (key) { return i18next.t(key); }).join(" ");
+        const id = GM_registerMenuCommand(label, function () {
+            ctSaveSetting(setting.id, !ctSetting(setting.id));
+            console.log("[Cachetur] Setting " + setting.id + " is now " + (ctSetting(setting.id) ? "on" : "off") + " (applies on the next page load)");
+            ctRegisterSettingsMenu();
+        });
+        if (id !== undefined) _ctMenuIds.push(id);
+    });
+}
+
+function ctStartmenu() {
+    ctRegisterSettingsMenu();
+    if (ctSetting("uc1")) updatecoord();
+    if (ctSetting("uc2")) open_new_page();
+    // uc3 (D/T info) is applied by tvinfostart() on the pages that show it.
+}
+
+// open links in the cache description in new tabs (setting uc2)
+function open_new_page() {
+    ctWaitForElements("#cachetur-tur-valg", function () {
+        const addresses = document.querySelectorAll("#ctl00_ContentBody_LongDescription a");
+        for (let i = 0; i < addresses.length; i++) {
+            addresses[i].addEventListener("click", function (evt) {
+                evt.stopImmediatePropagation();
+            }, true);
+            addresses[i].setAttribute('target', '_blank');
         }
+    }, { once: true, timeout: 60000 });
+}
 
-  // open new page end
 
 function ctStart() {
 
@@ -662,7 +696,7 @@ function ctApiCall(call, params, callback) {
         },
         onload: function(data) {
             try {
-                let response = $.parseJSON(data.responseText);
+                let response = JSON.parse(data.responseText);
 
                 if (response.error === "UNAUTHORIZED") {
                     ctInvalidateLogin();
@@ -1511,13 +1545,13 @@ function ctInitAddLinks() {
     case "gc_map":
       // If Google Maps is loaded -> show warning and stop further processing
       if (document.querySelector("script[src*='//maps.googleapis.com/']")) {
-        waitForKeyElements(".map-cta", function () {
+        ctWaitForElements(".map-cta", function () {
           $(".map-wrapper").append(
             '<large style="color:red; position:absolute; top:62px; right:25px;">' +
               i18next.t("alerts.google") +
             "</large>"
           );
-        });
+        }, { once: true, timeout: 30000 });
         tvinfostart();
         return;
       }
@@ -2130,33 +2164,27 @@ function ctAddToCoordInfoLink(code) {
 
     //fake update posted coordinates
 function updatecoord() {
-    var existCondition = setInterval(function() {
- if ($('#cachetur-tur-valg').length) {
-    clearInterval(existCondition);
-if (_ctPage === "gc_geocache"){
-  $('.LocationData').append('<span class="cachetur-header" span id="copy"> <button id="cp_btn" title="' + i18next.t('corrected.title') + '"><img src="https://raw.githubusercontent.com/cghove/bobil/main/l1515.png">' + i18next.t('corrected.button') + '<img src="https://raw.githubusercontent.com/cghove/bobil/main/1515.png"></button> </span>');
-document.getElementById("cp_btn").addEventListener("click", clipboard);
+    if (_ctPage !== "gc_geocache") return;
+    ctWaitForElements("#cachetur-tur-valg", function () {
+        $('.LocationData').append('<span class="cachetur-header" id="copy"> <button id="cp_btn" title="' + i18next.t('corrected.title') + '"><img src="https://raw.githubusercontent.com/cghove/bobil/main/l1515.png">' + i18next.t('corrected.button') + '<img src="https://raw.githubusercontent.com/cghove/bobil/main/1515.png"></button> </span>');
+        const button = document.getElementById("cp_btn");
+        if (button) button.addEventListener("click", clipboard);
+    }, { once: true, timeout: 60000 });
 
-function clipboard() {
-  event.preventDefault();
-  var text = $("#uxLatLon").text()
-  var $temp = $("<input>");
-  $("body").append($temp);
-  $temp.val(text).select();
-  document.execCommand("copy");
-  $temp.remove();
-    $("#uxLatLon").trigger("click");
-    waitForKeyElements("#newCoordinates", function() {
-    $('#newCoordinates').val(text);
-    $(".btn-cc-parse").trigger("click");
-        });
-
-
-
-}
-};
- }
-}, 100);
+    function clipboard(evt) {
+        evt.preventDefault();
+        const text = $("#uxLatLon").text();
+        const $temp = $("<input>");
+        $("body").append($temp);
+        $temp.val(text).select();
+        document.execCommand("copy");
+        $temp.remove();
+        $("#uxLatLon").trigger("click");
+        ctWaitForElements("#newCoordinates", function () {
+            $('#newCoordinates').val(text);
+            $(".btn-cc-parse").trigger("click");
+        }, { once: true, timeout: 10000 });
+    }
 }
 
 
@@ -2275,11 +2303,13 @@ function ctPGCCheckVgps() {
 }
 
 function ctAddSendListButton() {
-    waitForKeyElements(".actions", function() {
+    // The list page is a single-page app: add the button to every action bar it renders
+    ctWaitForElements(".actions", function ($actions) {
+        if ($actions.find(".cachetur-send-bmlist").length) return;
         console.log("Injecting send to cachetur button");
-        $(".actions").append('<button type="button" class="cachetur-send-bmlist gc-button multi-select-action-bar-button gc-button-has-type gc-button-primary" style="margin-left: 5px;"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t('send') + '" style="cursor: pointer;" /> ' + i18next.t('vgps.sendmarked') + '</button>');
-
-        $(".cachetur-send-bmlist").click(function(evt) {
+        const $button = $('<button type="button" class="cachetur-send-bmlist gc-button multi-select-action-bar-button gc-button-has-type gc-button-primary" style="margin-left: 5px;"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + i18next.t('send') + '" style="cursor: pointer;" /> ' + i18next.t('vgps.sendmarked') + '</button>');
+        $actions.append($button);
+        $button.on("click", function (evt) {
             evt.stopImmediatePropagation();
             evt.preventDefault();
             ctListSendSelected();
@@ -2344,7 +2374,7 @@ function ctListSendSelected() {
 function ctCheckList() {
     if (_ctPage !== "gc_bmlist") return;
 
-    waitForKeyElements(".list-details-table", function() {
+    ctWaitForElements(".list-details-table", function() {
         console.log("Checking list for added caches");
         $(".cachetur-bmlist-added").remove(); // Remove existing indicators
 
@@ -2354,7 +2384,7 @@ function ctCheckList() {
                 $(this).find(".geocache-meta").prepend('<img class="cachetur-bmlist-added" src="https://cachetur.no/api/img/cachetur-15-success.png" title="' + i18next.t('sent') + '"> ');
             }
         });
-    });
+    }, { once: true, timeout: 30000 });
 }
 
 function ctUpdateAddImage(codeAddedTo) {
@@ -2784,10 +2814,8 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSI
 
 
 function tvinfostart() {
-  // Respekter innstillingen "uc3" hvis den finnes (ellers: på)
-  let enabled = true;
-  try { enabled = !!GM_config.get("uc3"); } catch (e) {}
-  if (!enabled) return;
+  // Only when the D/T setting (uc3) is on
+  if (!ctSetting("uc3")) return;
 
   function isReady() {
     if (_ctPage === "gc_gctour")   return !!document.querySelector("#gmCacheInfo .geotour-cache-info");
@@ -2840,10 +2868,10 @@ GM_xmlhttpRequest({
     }
 });
     } else if (_ctPage === "gc_map_new") {
-if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-    const delay = (n) => new Promise( r => setTimeout(r, n*2000));
-}
-waitForKeyElements (".cache-preview-attributes", function() {
+// tvinfostart() runs for every cache opened in the preview; show the line once per preview element
+ctWaitForElements(".cache-preview-attributes", function($attributes) {
+if ($attributes[0].dataset.ctDt) return;
+$attributes[0].dataset.ctDt = "1";
 var resultDifficultyTerrainCaches = "";
 GM_xmlhttpRequest({
     method: "GET",
@@ -2879,9 +2907,10 @@ GM_xmlhttpRequest({
     }
           });
 
-})
+}, { once: true, timeout: 15000 })
     } else if (_ctPage === "gc_map") {
-        waitForKeyElements (".code", function() {
+        // Every cache popup on the browse map (tvinfostart() runs once on this page)
+        ctWaitForElements(".code", function() {
 
 var resultDifficultyTerrainCaches = "";
 GM_xmlhttpRequest({
@@ -2921,8 +2950,8 @@ GM_xmlhttpRequest({
 
 });
         } else if (_ctPage === "gc_gctour") {
-  // Vent til geotour-popupen er bygd
-  waitForKeyElements("#gmCacheInfo .geotour-cache-info", function () {
+  // Every geotour cache popup (tvinfostart() runs once on this page)
+  ctWaitForElements("#gmCacheInfo .geotour-cache-info", function () {
     GM_xmlhttpRequest({
       method: "GET",
       url: "https://www.geocaching.com/my/statistics.aspx",
