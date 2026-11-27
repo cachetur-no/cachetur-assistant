@@ -692,8 +692,9 @@ function ctPreInit() {
 function ctCheckLogin() {
   console.log("Checking login");
   let loginError = null;
-  ctApiCall("user_get_current", "", function(response, error) {
+  ctApiCall("user_get_current", "", function(data, error) {
     loginError = error;
+    const response = data && typeof data === "object" ? data : {};
     _ctCacheturUser = response.username || "";
     // Use the language chosen on cachetur.no (when known), and build the header once its texts are loaded
     _ctLanguage = response.language || "";
@@ -795,7 +796,7 @@ function ctApiErrorText(error) {
         return i18next.t("errors.network", "Could not reach cachetur.no. Check your connection and try again.");
     }
     // Other reasons: the server's own text (e.g. "Du har ikke rettigheter til dette", already in the user's language)
-    return i18next.t("errors.generic", "cachetur.no could not complete the request:") + (error.message ? " " + error.message : "");
+    return i18next.t("errors.generic", "cachetur.no could not complete the request:") + " " + (error.message || (error.status ? "HTTP " + error.status : error.code));
 }
 
 // Errors worth telling the user about when a read fails (not an empty trip or list, which reads answer with an error too).
