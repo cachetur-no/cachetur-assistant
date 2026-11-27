@@ -39,9 +39,8 @@
 // @run-at          document-end
 // @copyright       2017+, cachetur.no
 // @require         https://code.jquery.com/jquery-3.7.1.min.js#sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
-// @require         https://unpkg.com/i18next@22.4.9/i18next.min.js
-// @require         https://unpkg.com/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js
-// @require         https://unpkg.com/i18next-browser-languagedetector@7.0.1/i18nextBrowserLanguageDetector.js
+// @require         https://cdn.jsdelivr.net/npm/i18next@22.4.9/i18next.min.js#sha256-tDDMktxs9DbkYRFPruNzdRtJMQITfnIsf9wYxbgk7vM=
+// @require         https://cdn.jsdelivr.net/npm/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js#sha256-XqGl/AmtYWC7HXDBo3qLWyLe9QvgNcbYXIkAW86/AQw=
 // @updateURL       https://github.com/cachetur-no/cachetur-assistant/blob/master/cacheturhelper.meta.js
 // @downloadURL     https://github.com/cachetur-no/cachetur-assistant/raw/master/cacheturhelper.user.js
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues

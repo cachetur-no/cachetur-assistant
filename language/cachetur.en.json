@@ -11,7 +11,8 @@
     "refresh": "Refresh data from cachetur.no",
     "showonmap": "Show caches from cachetur.no on map",
     "fitroute": "Zoom to fit route",
-    "configure": "Configure…"
+    "configure": "Configure…",
+    "notrips": "No trips or lists to add caches to"
   },
   "send": "Send to cachetur.no",
   "sent": "Sent to cachetur.no",

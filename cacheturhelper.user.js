@@ -39,9 +39,8 @@
 // @run-at          document-end
 // @copyright       2017+, cachetur.no
 // @require         https://code.jquery.com/jquery-3.7.1.min.js#sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
-// @require         https://unpkg.com/i18next@22.4.9/i18next.min.js
-// @require         https://unpkg.com/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js
-// @require         https://unpkg.com/i18next-browser-languagedetector@7.0.1/i18nextBrowserLanguageDetector.js
+// @require         https://cdn.jsdelivr.net/npm/i18next@22.4.9/i18next.min.js#sha256-tDDMktxs9DbkYRFPruNzdRtJMQITfnIsf9wYxbgk7vM=
+// @require         https://cdn.jsdelivr.net/npm/i18next-xhr-backend@3.2.2/i18nextXHRBackend.js#sha256-XqGl/AmtYWC7HXDBo3qLWyLe9QvgNcbYXIkAW86/AQw=
 // @updateURL       https://github.com/cachetur-no/cachetur-assistant/blob/master/cacheturhelper.meta.js
 // @downloadURL     https://github.com/cachetur-no/cachetur-assistant/raw/master/cacheturhelper.user.js
 // @supportURL      https://github.com/cachetur-no/cachetur-assistant/issues
@@ -99,7 +98,7 @@ function ctWaitForElements(selector, callback, options) {
     return { disconnect: stop };
 }
 
-/* globals jQuery, $, L, i18next, i18nextXHRBackend, i18nextBrowserLanguageDetector, cloneInto, exportFunction */
+/* globals jQuery, $, L, i18next, i18nextXHRBackend, cloneInto, exportFunction */
 
 this.$ = this.jQuery = jQuery.noConflict(true);
 let _ctCacheturUser = "";
@@ -110,6 +109,7 @@ let _routeLayer = [];
 let _waypointLayer = [];
 let _cacheLayer = [];
 let _initialized = false;
+let _ctStarted = false;
 let _ctNewMapActiveCache = "";
 let _ctBrowseMapActiveCache = "";
 let optionsHtml = "";
@@ -177,34 +177,28 @@ window.onload = function () {
     loadTranslations();
   });
 
+// Loads the browser's language (the user's cachetur.no language replaces it after login, ctCheckLogin) with English as
+// fallback for texts a language lacks. cachetur.no answers every language file name (closest language, else English).
+// A failed file is retried once (maxRetries), and the assistant starts either way.
 function loadTranslations() {
     i18next
         .use(i18nextXHRBackend)
-        .use(i18nextBrowserLanguageDetector)
         .init({
-            whitelist: ['nb_NO', 'en', 'de_DE', 'sv_SE', 'en_US', 'da_DK', 'nl_NL', 'fr_FR', 'cs_CZ', 'fi_FI', 'es_ES'],
-            preload: ['nb_NO', 'en', 'de_DE', 'sv_SE', 'en_US', 'da_DK', 'nl_NL', 'fr_FR', 'cs_CZ', 'fi_FI', 'es_ES'],
-            fallbackLng: ['nb_NO', 'en', 'de_DE', 'sv_SE', 'en_US', 'da_DK', 'nl_NL', 'fr_FR', 'cs_CZ', 'fi_FI', 'es_ES'],
-            lng: navigator.language || navigator.userLanguage,
+            lng: navigator.language || navigator.userLanguage || "en",
+            fallbackLng: "en",
+            load: "currentOnly",
+            maxRetries: 1,
             ns: ['cachetur'],
             defaultNS: 'cachetur',
             backend: {
                 loadPath: 'https://cachetur.no/monkey/language/{{ns}}.{{lng}}.json',
                 crossDomain: true
             }
-        }, (err, t) => {
-            if (err) {
-                if (err.indexOf("failed parsing" > -1)) {
-                    i18next.changeLanguage('en');
-                    return loadTranslations();
-                }
-                return console.log("Error occurred when loading language data", err);
-            }
-
-            // Log the resolved language correctly
-            const resolvedLanguage = i18next.language; // This will give you the actual language used
-            console.log("Translation fetched successfully " + resolvedLanguage);
-
+        }, (err) => {
+            if (err) console.warn("[Cachetur] Error occurred when loading language data", err);
+            else console.log("Translation fetched successfully " + i18next.language);
+            if (_ctStarted) return;
+            _ctStarted = true;
             ctStart();
             ctStartmenu();
         });
@@ -660,9 +654,13 @@ function ctCheckLogin() {
   console.log("Checking login");
   ctApiCall("user_get_current", "", function(response) {
     _ctCacheturUser = response.username || "";
-    _ctLanguage = response.language || "en";
-    i18next.changeLanguage(_ctLanguage);
+    // Use the language chosen on cachetur.no (when known), and build the header once its texts are loaded
+    _ctLanguage = response.language || "";
+    if (_ctLanguage && _ctLanguage !== i18next.language) i18next.changeLanguage(_ctLanguage, continueLogin);
+    else continueLogin();
+  });
 
+  function continueLogin() {
     if (!_ctCacheturUser) {
       console.log("Not logged in");
       _initialized = false;            // ikke lås
@@ -672,7 +670,7 @@ function ctCheckLogin() {
       _initialized = false;            // tving reinit på SPA (gc_gctour)
       ctInit(true);
     }
-  });
+  }
 }
 
 
@@ -989,7 +987,7 @@ function ctCreateTripList() {
       }).join("");
     } else {
       // fallback when no trips are found
-      optionsHtml = '<option value="" disabled selected>' + i18next.t('menu.notrips') + '</option>';
+      optionsHtml = '<option value="" disabled selected>' + i18next.t('menu.notrips', 'No trips or lists to add caches to') + '</option>';
     }
 
     // If the select already exists in the DOM, update it. Remember the trip selected on this page first:
@@ -1068,7 +1066,7 @@ function ctCreateTripList() {
         ctApiCall("planlagt_list_editable", {}, function (avail) {
           const ok = Array.isArray(avail) && avail.length > 0;
           let opts = ok ? avail.map(it => '<option value="'+it.id+'">'+it.turnavn+'</option>').join("") :
-                          '<option value="" disabled selected>' + i18next.t('menu.notrips') + '</option>';
+                          '<option value="" disabled selected>' + i18next.t('menu.notrips', 'No trips or lists to add caches to') + '</option>';
 
           $tripSelector.empty().append(opts);
           if (ok && $tripSelector.find('option[value="'+id+'"]').length) {
