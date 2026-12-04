@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.2
+// @version         4.0.3
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -2860,10 +2860,11 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 1);
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
+                ctCreateBackupControl(img, code);
             } else {
                 // Not added → keep only the send icon inside the toolbar on PGC
                 const toolbarParent = img.parent();
-                toolbarParent.find('.cachetur-add-comment, .cachetur-set-pri-1, .cachetur-set-pri-2, .cachetur-set-pri-3').remove();
+                toolbarParent.find('.cachetur-add-comment, .cachetur-set-pri-1, .cachetur-set-pri-2, .cachetur-set-pri-3, .cachetur-set-backup').remove();
             }
 
             // Do NOT return; geocaching.com branches below should still execute for their pages
@@ -2897,6 +2898,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 1);
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
+                ctCreateBackupControl(img, code);
             } else if (_ctPage === "gc_map_new") {
                 if ($("#cachetur-controls-container .cachetur-add-comment[data-code='" + ctCss(code) + "']").length === 0) {
                     const li = $('<li></li>');
@@ -2907,6 +2909,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 1);
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
+                ctCreateBackupControl(img, code);
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                 if (img.parent().find(".cachetur-add-comment[data-code='" + ctCss(code) + "']").length === 0) {
                     const commentControl = $('<a href="#" class="cachetur-add-comment" data-code="' + ctEsc(code) + '"><img src="https://cachetur.no/api/img/cachetur-comment.png" /> ' + ctTH('comments.add') + ' </a>');
@@ -2942,6 +2945,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 ctCreatePriorityControl(img, code, 1);
                 ctCreatePriorityControl(img, code, 2);
                 ctCreatePriorityControl(img, code, 3);
+                ctCreateBackupControl(img, code);
             }
         } else {
             if (_ctPage === "gc_geocache") {
@@ -2950,6 +2954,7 @@ function ctUpdateAddImage(codeAddedTo) {
                 img.parent().parent().find(".cachetur-set-pri-1").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-2").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-3").parent().remove();
+                img.parent().parent().find(".cachetur-set-backup").parent().remove();
                 $("#cachetur-found-by-container").remove();
             } else if (_ctPage === "gc_map_new") {
                 img.removeClass("cachetur-add-code-success").removeClass("cachetur-add-code-error").html(ctTH('send'));
@@ -2957,9 +2962,10 @@ function ctUpdateAddImage(codeAddedTo) {
                 img.parent().parent().find(".cachetur-set-pri-1").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-2").parent().remove();
                 img.parent().parent().find(".cachetur-set-pri-3").parent().remove();
+                img.parent().parent().find(".cachetur-set-backup").parent().remove();
             } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
                 img.html('<img src="https://cachetur.no/api/img/cachetur-15.png" /> ' + ctTH('send'));
-                img.parent().find(".cachetur-add-comment, .cachetur-set-pri-1, .cachetur-set-pri-2, .cachetur-set-pri-3, .cachetur-found-by").remove();
+                img.parent().find(".cachetur-add-comment, .cachetur-set-pri-1, .cachetur-set-pri-2, .cachetur-set-pri-3, .cachetur-set-backup, .cachetur-found-by").remove();
             } else {
                 // PGC: already removed extras above; ensure default send icon
                 img.attr("src", "https://cachetur.no/api/img/cachetur-15.png").attr("title", i18next.t('send'));
@@ -3108,6 +3114,94 @@ function ctCreatePriorityControl(img, code, priority) {
         });
 
         GM_setValue("cachetur_last_action", Date.now());
+    });
+}
+
+// Backups are for trips only (a list's value ends with "L"): cachetur.no has no backups in lists.
+function ctTripSelected() {
+    return /^\d+$/.test(String($("#cachetur-tur-valg").val() || ""));
+}
+
+// "Mark as backup": makes the cache the backup of another cache on the same trip (asks for the main cache's GC code,
+// suggesting the last one used on this trip); an empty answer removes the mark. Placed after the priority controls.
+function ctCreateBackupControl(img, code) {
+    const selector = '.cachetur-set-backup[data-code="' + ctCss(code) + '"]';
+    if (!ctTripSelected()) {
+        // A list is selected: drop a control left from a trip chosen earlier.
+        $(selector).each(function () {
+            const el = $(this);
+            if (el.parent().is("li")) el.parent().remove(); else el.remove();
+        });
+        return;
+    }
+    const icon = function (state) {
+        return "https://cachetur.no/api/img/cachetur-backup" + (state ? "-" + state : "") + ".png";
+    };
+    let control;
+
+    if (_ctPage === "gc_geocache" || _ctPage === "gc_map_new") {
+        const container = $("#cachetur-controls-container");
+        if (container.find(selector).length > 0) return;
+        const li = $('<li></li>');
+        control = $('<a href class="cachetur-set-backup" data-code="' + ctEsc(code) + '">' +
+                    (_ctPage === "gc_map_new" ? '<img src="' + icon("") + '" /> ' : '') +
+                    ctTH('backup.add', 'Mark as backup') + '</a>');
+        li.append(control);
+        container.append(li);
+    } else if (_ctPage === "gc_map" || _ctPage === "gc_gctour") {
+        const container = img.parent();
+        if (container.find(selector).length > 0) return;
+        control = $('<a href class="cachetur-set-backup" data-code="' + ctEsc(code) + '">' +
+                    '<img src="' + icon("") + '" /> ' + ctTH('backup.add', 'Mark as backup') + '</a>');
+        container.append(control);
+    } else {
+        // PGC: the toolbar row, after priority 3 (left: 140px)
+        const toolbar = img.parent();
+        if (!toolbar.hasClass('cachetur-pgc-toolbar') || toolbar.find(selector).length > 0) return;
+        control = $('<img src="' + icon("") + '" data-code="' + ctEsc(code) + '"' +
+                    ' title="' + ctTH('backup.add', 'Mark as backup') + '" class="cachetur-set-backup"' +
+                    ' style="position:absolute; top:0; left:140px; cursor:pointer; z-index:2;" />');
+        toolbar.append(control);
+    }
+
+    control.click(function (evt) {
+        evt.stopImmediatePropagation();
+        evt.preventDefault();
+
+        const tur = String($("#cachetur-tur-valg").val() || "");
+        if (!/^\d+$/.test(tur)) return false;
+        const backupControl = $(this);
+        const backupCode = String(backupControl.data('code') || "").toUpperCase();
+        const rememberKey = "cachetur_backup_primary_" + tur;
+        let suggestion = "";
+        try { suggestion = GM_getValue(rememberKey, "") || ""; } catch (_) {}
+        if (suggestion === backupCode) suggestion = "";
+        const answer = prompt(i18next.t('backup.description', 'GC code of the main cache this cache is a backup for (an empty field removes the mark)'), suggestion);
+        if (answer == null) return false; // User cancelled
+        const primary = answer.trim().toUpperCase();
+
+        ctApiCall("planlagt_set_code_backup", { tur: tur, code: backupCode, backup_for: primary }, function (data, error) {
+            const ok = data === "Ok";
+            const text = ok ? i18next.t(primary ? 'backup.saved' : 'backup.removed', primary ? 'The backup is saved' : 'The backup mark is removed')
+                            : i18next.t('backup.error', 'An error occurred when sending the backup to cachetur.no');
+            if (ok && primary) {
+                try { GM_setValue(rememberKey, primary); } catch (_) {}
+            }
+            if (!ok) ctNotifyApiError(error, text);
+            const state = ok ? "success" : "error";
+            if (_ctPage === "gc_geocache") {
+                backupControl.text(text);
+            } else if (_ctPage === "gc_map_new" || _ctPage === "gc_map" || _ctPage === "gc_gctour") {
+                backupControl.empty()
+                    .append($('<img />').attr("src", icon(state)))
+                    .append(document.createTextNode(" " + text));
+            } else {
+                backupControl.attr("src", icon(state)).attr("title", text);
+            }
+        });
+
+        try { GM_setValue("cachetur_last_action", Date.now()); } catch (_) {}
+        return false;
     });
 }
 

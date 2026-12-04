@@ -31,6 +31,13 @@
     "saved": "Priority saved",
     "error": "An error occurred when sending priority to cachetur.no"
   },
+  "backup": {
+    "add": "Mark as backup",
+    "description": "GC code of the main cache this cache is a backup for (an empty field removes the mark)",
+    "saved": "The backup is saved",
+    "removed": "The backup mark is removed",
+    "error": "An error occurred when sending the backup to cachetur.no"
+  },
   "corrected": {
     "title": "Button copies posted coordinates to clipboard, so they can be used to mark cache as having updated coordinates.",
     "button": "Clipboard posted to corrected."

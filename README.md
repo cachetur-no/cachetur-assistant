@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.3
+
+Friday 4. Dec 2026 22:00
+
+- When a cache has been added to a trip, a new "Mark as backup" button next to the comment and priority buttons makes it the backup of another cache on the same trip. Enter the GC code of the main cache (the last one you used on the trip is suggested); leave the field empty to remove the mark. The backup is kept out of the route calculation, as on cachetur.no. Not available for lists
+
 ### Version 4.0.2
 
 Friday 27. Nov 2026 13:05
