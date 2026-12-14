@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.3
+// @version         4.0.4
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -2031,6 +2031,7 @@ function ctInstallGcPopupWatcher() {
         }, function(data, error) {
             if (data === "Ok") {
                 ctRememberCode(code);
+                ctNoteAddedToTrip(tur, code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
@@ -2090,6 +2091,7 @@ function ctWatchNewMap() {
         }, function(data, error) {
             if (data === "Ok") {
                 ctRememberCode(code);
+                ctNoteAddedToTrip(tur, code);
                 ctUpdateAddImage(true);
                 $('#cachetur-tur-antall').text(_ctCodesAdded.length);
             } else {
@@ -2285,6 +2287,7 @@ function ctAddToVGPSLink(vgps) {
         ctApiCall("planlagt_add_codes", { tur: tur, code: code }, function (data, error) {
           if (data === "Ok") {
             ctRememberCode(code);
+            ctNoteAddedToTrip(tur, code);
             ctUpdateAddImage(true);
             $("#cachetur-tur-antall").text(_ctCodesAdded.length);
 
@@ -2381,6 +2384,7 @@ function ctAddToCoordInfoLink(code) {
 
                 if (success) {
                     ctRememberCode(gc);
+                    ctNoteAddedToTrip(tur, gc);
                     ctUpdateAddImage(true);
                     $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                 } else {
@@ -2452,6 +2456,7 @@ function ctAddToCoordInfoLink(code) {
             const success = (res === "Ok") || (res && res.ok === true);
             if (success) {
                 ctRememberCode(gc);
+                ctNoteAddedToTrip(tur, gc);
                 ctUpdateAddImage(true);
                 $("#cachetur-tur-antall").text(_ctCodesAdded.length);
             } else {
@@ -2536,6 +2541,7 @@ function ctAddToCoordInfoLink(code) {
                     const success = (res === "Ok") || (res && res.ok === true);
                     if (success) {
                         ctRememberCode(gc);
+                        ctNoteAddedToTrip(tur, gc);
                         ctUpdateAddImage(true);
                         $("#cachetur-tur-antall").text(_ctCodesAdded.length);
                     } else {
@@ -3122,8 +3128,50 @@ function ctTripSelected() {
     return /^\d+$/.test(String($("#cachetur-tur-valg").val() || ""));
 }
 
+// The caches last added to a trip with the Assistant, newest first ({code, at}), remembered in this browser per trip
+// for the backup suggestion (ctBackupSuggestion). Only single adds count, not the trip's codes loaded from cachetur.no.
+const CT_ADDED_KEEP = 10;
+
+function ctAddedToTrip(tur) {
+    try {
+        const parsed = JSON.parse(GM_getValue("cachetur_added_" + tur, "[]") || "[]");
+        return Array.isArray(parsed) ? parsed.filter(function (entry) {
+            return entry && typeof entry.code === "string" && typeof entry.at === "number";
+        }) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function ctNoteAddedToTrip(tur, code) {
+    const trip = String(tur || "");
+    const gc = String(code === null || code === undefined ? "" : code).trim().toUpperCase();
+    if (!/^\d+$/.test(trip) || !gc) return;
+    try {
+        const list = ctAddedToTrip(trip).filter(function (entry) { return entry.code !== gc; });
+        list.unshift({ code: gc, at: Date.now() });
+        GM_setValue("cachetur_added_" + trip, JSON.stringify(list.slice(0, CT_ADDED_KEEP)));
+    } catch (_) {}
+}
+
+// The main cache to suggest when a cache is marked as backup on a trip (Slack 14.12.2026): the more recent of the main
+// cache last used for a backup on the trip and the cache last added to the trip with the Assistant, so adding the main
+// cache and then its backup suggests the main cache. Never the backup itself; "" when there is nothing to suggest.
+function ctBackupSuggestion(tur, backupCode) {
+    let primary = "";
+    let primaryAt = 0;
+    try {
+        primary = String(GM_getValue("cachetur_backup_primary_" + tur, "") || "").toUpperCase();
+        primaryAt = Number(GM_getValue("cachetur_backup_primary_at_" + tur, 0)) || 0;
+    } catch (_) {}
+    if (primary === backupCode) primary = "";
+    const added = ctAddedToTrip(tur).filter(function (entry) { return entry.code !== backupCode; })[0];
+    if (added && (!primary || added.at > primaryAt)) return added.code;
+    return primary;
+}
+
 // "Mark as backup": makes the cache the backup of another cache on the same trip (asks for the main cache's GC code,
-// suggesting the last one used on this trip); an empty answer removes the mark. Placed after the priority controls.
+// suggesting one, ctBackupSuggestion); an empty answer removes the mark. Placed after the priority controls.
 function ctCreateBackupControl(img, code) {
     const selector = '.cachetur-set-backup[data-code="' + ctCss(code) + '"]';
     if (!ctTripSelected()) {
@@ -3173,9 +3221,7 @@ function ctCreateBackupControl(img, code) {
         const backupControl = $(this);
         const backupCode = String(backupControl.data('code') || "").toUpperCase();
         const rememberKey = "cachetur_backup_primary_" + tur;
-        let suggestion = "";
-        try { suggestion = GM_getValue(rememberKey, "") || ""; } catch (_) {}
-        if (suggestion === backupCode) suggestion = "";
+        const suggestion = ctBackupSuggestion(tur, backupCode);
         const answer = prompt(i18next.t('backup.description', 'GC code of the main cache this cache is a backup for (an empty field removes the mark)'), suggestion);
         if (answer == null) return false; // User cancelled
         const primary = answer.trim().toUpperCase();
@@ -3185,7 +3231,10 @@ function ctCreateBackupControl(img, code) {
             const text = ok ? i18next.t(primary ? 'backup.saved' : 'backup.removed', primary ? 'The backup is saved' : 'The backup mark is removed')
                             : i18next.t('backup.error', 'An error occurred when sending the backup to cachetur.no');
             if (ok && primary) {
-                try { GM_setValue(rememberKey, primary); } catch (_) {}
+                try {
+                    GM_setValue(rememberKey, primary);
+                    GM_setValue("cachetur_backup_primary_at_" + tur, Date.now());
+                } catch (_) {}
             }
             if (!ok) ctNotifyApiError(error, text);
             const state = ok ? "success" : "error";

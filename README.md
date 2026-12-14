@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.4
+
+Monday 14. Dec 2026 07:10
+
+- "Mark as backup" suggests a better main cache: the cache you added to the trip just before the backup, or the main cache you last used for a backup on the trip, whichever you did last. Before, only the last main cache was suggested, so the first backup on a trip got no suggestion. The suggestion is remembered in this browser
+
 ### Version 4.0.3
 
 Friday 4. Dec 2026 22:00
