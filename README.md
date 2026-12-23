@@ -13,6 +13,13 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.5
+
+Wednesday 23. Dec 2026 05:32
+
+- Project-GC maps: the Cachetur icon is back in the cache pop-ups. Project-GC changed the pop-up, so the assistant no longer found the place for it. The assistant now recognises a cache pop-up by its link to the cache, so a similar change won't remove the icon again
+- The coordinates in the pop-up on Project-GC maps are no longer removed when the icon is added
+
 ### Version 4.0.4
 
 Monday 14. Dec 2026 07:10

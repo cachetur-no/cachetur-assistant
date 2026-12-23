@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.4
+// @version         4.0.5
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -2110,121 +2110,87 @@ function ctWatchNewMap() {
 
 }
 
-// --- PGC init: inject on data-cacheid changes (robust for re-renders) ---
+// --- PGC init: put our icon in every cache popup ---
+// Project-GC's own "Add to Virtual GPS" icon in the popup (our row goes below it): "addtovgps" until Dec 2026,
+// "add-to-vgps" since. The popup is recognised by its coord.info link, so another rename only moves our row.
+const CT_PGC_VGPS_ICON = ".addtovgps, .add-to-vgps";
+
 function ctInitPGCMap() {
-// Allow both PGC map modes; require a Leaflet-based Tools or Maps page
-const path = (window.location.pathname || "").toLowerCase();
-if ((_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") || !(path.includes("/tools/") || path.includes("/maps/") || path.includes("/challenges/"))) {
-  return;
-}
-    if (window.__ctPGCInitDone) return;
-    const map = ctGetUnsafeLeafletObject();
-    if (!map) {
-        // The map may only be captured shortly after page load: run again once it is found
-        if (!window.__ctPGCInitWaiting) {
-            window.__ctPGCInitWaiting = true;
-            ctWhenLeafletMap(function (m) {
-                window.__ctPGCInitWaiting = false;
-                if (m) ctInitPGCMap();
-            });
-        }
+    // Allow both PGC map modes; require a Leaflet-based Tools, Maps or Challenges page
+    const path = (window.location.pathname || "").toLowerCase();
+    if ((_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") || !(path.includes("/tools/") || path.includes("/maps/") || path.includes("/challenges/"))) {
         return;
     }
+    if (window.__ctPGCInitDone) return;
+    window.__ctPGCInitDone = true;
 
-    console.log("[Cachetur] PGC init (watching data-cacheid)");
-
-    // Helper: inject menu into the popup that owns a given .addtovgps element
-    function injectForAddToVgps(el) {
+    function injectIntoPopup(content) {
         try {
-            // Find the real popup content
-            const content = el.closest(".leaflet-popup-content");
-            if (!content) return;
-
-            // Find the coord.info link (source of the GC code text)
+            if (!content.isConnected) return;
             const link = content.querySelector("a[href*='//coord.info/']");
             if (!link) return;
-
-            // Parent is where we inject (your code expects a jQuery object)
-            const $parent = $(link).parent();
-
-            // Clean any stale injection if popup node has been reused
-            $parent.find(".cachetur-controls-container").remove();
-
-            // Only inject if our button is missing
-            if (!$parent.find(".cachetur-add-code").length) {
-                console.log("[Cachetur] Injecting (data-cacheid watcher):", link.textContent.trim());
-                ctAddToVGPSLink($parent);
+            const code = (link.href.split(".info/")[1] || "").toUpperCase();
+            const own = content.querySelector(".cachetur-add-code");
+            if (own) {
+                if (String(own.getAttribute("data-code") || "").toUpperCase() === code) return;
+                // Project-GC reused the popup for another cache: our controls belong to the previous one
+                $(content).find(".cachetur-pgc-toolbar, .cachetur-add-code, .cachetur-found-by-container, .cachetur-pgc-break").remove();
             }
+            ctAddToVGPSLink($(link).parent());
         } catch (err) {
             console.error("[Cachetur] Injection error:", err);
         }
     }
 
-    // Debounce map-wide: if multiple mutations fire rapidly, batch to next tick
-    let pending = new Set();
+    // Batch: Project-GC changes a popup in several steps, and our own changes to it are seen here too
+    const pending = new Set();
     let flushTimer = null;
-    function schedule(el) {
-        pending.add(el);
+    function schedule(content) {
+        if (!content) return;
+        pending.add(content);
         if (flushTimer) return;
-        flushTimer = setTimeout(() => {
-            const els = Array.from(pending);
-            pending.clear();
+        flushTimer = setTimeout(function () {
             flushTimer = null;
-            els.forEach(injectForAddToVgps);
-        }, 60); // small debounce; adjust if needed
+            const contents = Array.from(pending);
+            pending.clear();
+            contents.forEach(injectIntoPopup);
+        }, 60);
     }
 
-    // Observe:
-    //  - attribute changes to data-cacheid on .addtovgps
-    //  - added popups that include an .addtovgps (first open)
-    const mo = new MutationObserver((mutations) => {
+    // New popups, popups whose content is loaded or replaced later, and popups reused for another cache
+    new MutationObserver(function (mutations) {
         for (const m of mutations) {
-            if (m.type === "attributes" &&
-                m.attributeName === "data-cacheid" &&
-                m.target.classList?.contains("addtovgps")) {
-                // PGC just changed which cache this popup represents
-                schedule(m.target);
+            const inside = m.target.closest?.(".leaflet-popup-content");
+            if (inside) {
+                schedule(inside);
+                continue;
             }
-            if (m.type === "childList") {
-                // Check newly added subtrees for .addtovgps (new popup content)
-                m.addedNodes && m.addedNodes.forEach((n) => {
-                    if (n.nodeType !== 1) return;
-                    if (n.matches?.(".leaflet-popup-content")) {
-                        const btn = n.querySelector(".addtovgps");
-                        if (btn) schedule(btn);
-                    } else {
-                        const btns = n.querySelectorAll?.(".leaflet-popup-content .addtovgps");
-                        btns && btns.forEach(schedule);
-                    }
-                });
-            }
+            m.addedNodes?.forEach(function (n) {
+                if (n.nodeType !== 1) return;
+                if (n.matches(".leaflet-popup-content")) schedule(n);
+                else n.querySelectorAll(".leaflet-popup-content").forEach(schedule);
+            });
         }
-    });
-
-    mo.observe(document.body, {
+    }).observe(document.body, {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["data-cacheid"]
+        attributeFilter: ["data-cacheid", "href"]
     });
+    document.querySelectorAll(".leaflet-popup-content").forEach(schedule); // already open
+    console.log("[Cachetur] Watching Project-GC cache popups");
 
-    // Also handle the moment a popup opens (helpful first-run trigger)
-    map.on("popupopen", (e) => {
-        const btn = $(e.popup._container).find(".leaflet-popup-content .addtovgps").get(0);
-        if (btn) schedule(btn);
+    // Marking caches that are on the trip needs the map itself, which may only be captured shortly after page load
+    ctWhenLeafletMap(function (map) {
+        if (!map) return;
+        map.on("layeradd", function (layer) {
+            setTimeout(function () {
+                try { ctPGCCheckAndMarkLayer(layer); } catch (err) {
+                    console.error("[Cachetur] layeradd error:", err);
+                }
+            }, 50);
+        });
     });
-
-    // Keep your layer marking (if you use it)
-    map.on("layeradd", (layer) => {
-        setTimeout(() => {
-            try { ctPGCCheckAndMarkLayer(layer); } catch (err) {
-                console.error("[Cachetur] layeradd error:", err);
-            }
-        }, 50);
-    });
-
-    window.__ctPGCInitDone = true;
-    console.log("[Cachetur] PGC observers ready (data-cacheid + popupopen)");
 }
 
 function ctAddToVGPSLink(vgps) {
@@ -2256,15 +2222,10 @@ function ctAddToVGPSLink(vgps) {
 
     // Inject Cachetur button (same look & feel as before)
     vgps.append(
-      '<br><img src="https://cachetur.no/api/img/cachetur-15.png" ' +
+      '<br class="cachetur-pgc-break"><img src="https://cachetur.no/api/img/cachetur-15.png" ' +
       'title="' + ctTH("send") + '" class="cachetur-add-code" ' +
-      'style="cursor: pointer; left:20px;" data-code="' + ctEsc(gcCode) + '" /><br> '
+      'style="cursor: pointer; left:20px;" data-code="' + ctEsc(gcCode) + '" /><br class="cachetur-pgc-break"> '
     );
-
-    // Optional: remove the extra link on non-LiveMap pages (keep original behavior)
-    if (window.location.pathname.indexOf("/Tools/LiveMap") === -1) {
-      vgps.find("a")[1]?.remove();
-    }
 
     console.log("[Cachetur] Injected Cachetur button for", gcCode);
     ctUpdateAddImage();
@@ -2804,7 +2765,7 @@ function ctUpdateAddImage(codeAddedTo) {
         // ---------- PGC: ensure a dedicated toolbar row placed BELOW vGPS ----------
         if (_ctPage === "pgc_map" || _ctPage === "pgc_map2") {
             const content = img.closest('.leaflet-popup-content');
-            const vgpsBr = content.find('.addtovgps').first().next('br');
+            const vgpsBr = content.find(CT_PGC_VGPS_ICON).first().next('br');
 
             // Create/find toolbar row
             let toolbar = content.find(".cachetur-pgc-toolbar");
@@ -3069,7 +3030,7 @@ function ctCreatePriorityControl(img, code, priority) {
         if (!toolbar.hasClass('cachetur-pgc-toolbar')) {
             // Fallback: create toolbar below vGPS if missing, then move img into it
             const content = img.closest('.leaflet-popup-content');
-            const vgpsBr = content.find('.addtovgps').first().next('br');
+            const vgpsBr = content.find(CT_PGC_VGPS_ICON).first().next('br');
             toolbar = $('<div class="cachetur-pgc-toolbar" ' +
                         'style="display:block; clear:both; position:relative; height:18px; margin-top:4px; z-index:2;"></div>');
             if (vgpsBr.length) vgpsBr.after(toolbar); else toolbar.insertBefore(img);
@@ -3313,7 +3274,7 @@ function ctSetIconForCode(code) {
         // ----- /GC behavior -----
 
         // ----- PGC: put "Found by" on its own row BELOW the toolbar (and below vGPS) -----
-        const vgpsBr  = content.find('.addtovgps').first().next('br');
+        const vgpsBr  = content.find(CT_PGC_VGPS_ICON).first().next('br');
         const toolbar = content.find('.cachetur-pgc-toolbar').last();
 
         const foundLine = $(
