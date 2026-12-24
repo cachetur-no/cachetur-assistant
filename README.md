@@ -13,6 +13,13 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.6
+
+Thursday 24. Dec 2026 19:29
+
+- Project-GC Virtual GPS: the map shows the trip's route, waypoints and caches again, and the cache pop-ups have the Cachetur icon
+- Project-GC Live Map: the cache pop-ups have the Cachetur icon again
+
 ### Version 4.0.5
 
 Wednesday 23. Dec 2026 05:32

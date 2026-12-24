@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.5
+// @version         4.0.6
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -179,13 +179,20 @@ function ctDetectPage() {
 
   // Project-GC (with/without www) – case-insensitive
   if (host === "project-gc.com" || host === "www.project-gc.com") {
-    if (path.includes("/user/virtualgps") && !search.includes("map=")) return "pgc_vgps";
+    // The Virtual GPS has a table and a map. A map found on the table's page works too (ctWatchVgpsMap), so the
+    // assistant doesn't depend on how Project-GC writes the map's address.
+    if (path.includes("/user/virtualgps")) return search.includes("map=") ? "pgc_map2" : "pgc_vgps";
     if (path.includes("/livemap/") || path.includes("/tools/"))       return "pgc_map";
     if (path.includes("/maps/")|| path.includes("/challenges/")) return "pgc_map2";
 
   }
 
   return "unknown";
+}
+
+// Whether this page has a Project-GC map: the map pages, and the Virtual GPS once there is a map in it.
+function ctIsPgcMapPage() {
+  return _ctPage === "pgc_map" || _ctPage === "pgc_map2" || (_ctPage === "pgc_vgps" && !!document.querySelector(".leaflet-container"));
 }
 
 // Set the page EARLY (before logging and before page-specific hooks):
@@ -1742,8 +1749,8 @@ function ctGetUnsafeLeafletObject() {
         "bobil": () => unsafeWindow.map || null,
         // Old PGC globals first (backwards compatibility), then the map captured from Leaflet itself
         "pgc_map": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)) || ctPgcPickMap(),
-        "pgc_map2": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)) || ctPgcPickMap()
-
+        "pgc_map2": () => (unsafeWindow.PGC_LiveMap ? unsafeWindow.PGC_LiveMap.map : (unsafeWindow.freeDraw && unsafeWindow.freeDraw.map ? unsafeWindow.freeDraw.map : null)) || ctPgcPickMap(),
+        "pgc_vgps": () => ctPgcPickMap()
     };
     const fn = resolvers[_ctPage];
     return fn ? fn() : null;
@@ -1768,8 +1775,8 @@ function ctWhenLeafletMap(cb) {
         try { cb(map || null); } catch (e) { console.error("[Cachetur] Leaflet map callback failed:", e); }
     };
     const map = ctGetUnsafeLeafletObject();
-    if (map || (_ctPage !== "pgc_map" && _ctPage !== "pgc_map2")) {
-        if (map && !_ctPgcMapLogged && (_ctPage === "pgc_map" || _ctPage === "pgc_map2")) {
+    if (map || !ctIsPgcMapPage()) {
+        if (map && !_ctPgcMapLogged && ctIsPgcMapPage()) {
             _ctPgcMapLogged = true;
             console.log("[Cachetur] Leaflet map found via " + (_ctPgcMaps.indexOf(map) !== -1 ? "Leaflet capture" : "PGC_LiveMap/freeDraw global"));
         }
@@ -1966,6 +1973,7 @@ function ctInitAddLinks() {
 
     case "pgc_vgps":
       ctAddSendPgcVgpsButton();
+      ctWatchVgpsMap();
       break;
   }
 }
@@ -2116,11 +2124,7 @@ function ctWatchNewMap() {
 const CT_PGC_VGPS_ICON = ".addtovgps, .add-to-vgps";
 
 function ctInitPGCMap() {
-    // Allow both PGC map modes; require a Leaflet-based Tools, Maps or Challenges page
-    const path = (window.location.pathname || "").toLowerCase();
-    if ((_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") || !(path.includes("/tools/") || path.includes("/maps/") || path.includes("/challenges/"))) {
-        return;
-    }
+    if (!ctIsPgcMapPage()) return;
     if (window.__ctPGCInitDone) return;
     window.__ctPGCInitDone = true;
 
@@ -2552,6 +2556,21 @@ function updatecoord() {
 
 //end fake update posted coordinates
 
+// A map on the Virtual GPS page itself, there from the start or opened later: the selected trip's route, the marks on
+// the caches that are on the trip, and our icon in the pop-ups, as on Project-GC's other maps.
+function ctWatchVgpsMap() {
+    ctWaitForElements(".leaflet-container", function ($map) {
+        if ($map.closest(".leaflet-control-container").length) return; // a minimap
+        console.log("[Cachetur] Map found on the Virtual GPS page");
+        ctInitPGCMap();
+        const trip = $("#cachetur-tur-valg").val();
+        if (!trip) return; // the trip list is still loading and draws the route itself
+        $("#cachetur-tur-add-ct-caches").prop("disabled", false); // off while there was no map
+        ctGetTripRoute(trip);
+        ctPGCMarkFound();
+    });
+}
+
 function ctAddSendPgcVgpsButton() {
     let container = $("#vgps_newList").parent();
     container.append('<button  type="button" class="btn btn-default btn-xs cachetur-send-vgps"><img src="https://cachetur.no/api/img/cachetur-15.png" title="' + ctTH('send') + '" style="cursor: pointer;" /> ' + ctTH('vgps.sendmarked') + '</button> ');
@@ -2615,7 +2634,7 @@ function ctPGCSelectVGPS() {
 
 function ctPGCMarkFound() {
   // Run on both PGC Live Map and other Tools maps that use Leaflet
-  if (_ctPage !== "pgc_map" && _ctPage !== "pgc_map2") return;
+  if (!ctIsPgcMapPage()) return;
 
   // The map may only be captured shortly after page load, so wait for it
   ctWhenLeafletMap(function (map) {
@@ -2763,7 +2782,7 @@ function ctUpdateAddImage(codeAddedTo) {
         ctSetIconForCode(code);
 
         // ---------- PGC: ensure a dedicated toolbar row placed BELOW vGPS ----------
-        if (_ctPage === "pgc_map" || _ctPage === "pgc_map2") {
+        if (ctIsPgcMapPage()) {
             const content = img.closest('.leaflet-popup-content');
             const vgpsBr = content.find(CT_PGC_VGPS_ICON).first().next('br');
 
