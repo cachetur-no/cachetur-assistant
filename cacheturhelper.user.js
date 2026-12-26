@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.6
+// @version         4.0.7
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -2128,12 +2128,25 @@ function ctInitPGCMap() {
     if (window.__ctPGCInitDone) return;
     window.__ctPGCInitDone = true;
 
+    // Caches that are on the trip: a green ring and tint. No border or size, which would move the marker.
+    GM_addStyle(".cachetur-marker-added { background-color: rgba(26, 156, 60, 0.5) !important; box-shadow: 0 0 0 3px #1a9c3c, 0 0 0 4px #fff !important; border-radius: 6px; }");
+
+    // The marker behind an open pop-up gets the pop-up's code
+    function rememberMarkerCode(code) {
+        const map = ctGetUnsafeLeafletObject();
+        const marker = map && map._popup && map._popup._source;
+        if (!marker || !marker._icon) return;
+        _ctPgcMarkerCodes.set(marker, code);
+        ctPGCCheckAndMarkLayer(marker);
+    }
+
     function injectIntoPopup(content) {
         try {
             if (!content.isConnected) return;
             const link = content.querySelector("a[href*='//coord.info/']");
             if (!link) return;
             const code = (link.href.split(".info/")[1] || "").toUpperCase();
+            rememberMarkerCode(code);
             const own = content.querySelector(".cachetur-add-code");
             if (own) {
                 if (String(own.getAttribute("data-code") || "").toUpperCase() === code) return;
@@ -2655,17 +2668,29 @@ function ctPGCMarkFound() {
 }
 
 
-function ctPGCCheckAndMarkLayer(layer) {
-    let realLayer = layer.layer ? layer.layer : layer;
+// Codes read from an open pop-up, for markers that do not carry the code themselves
+const _ctPgcMarkerCodes = new WeakMap();
 
-    if (realLayer instanceof L.Marker && realLayer.label) {
-        let cacheCode = realLayer.label._content.split(" - ")[0];
-        if (ctCodeAlreadyAdded(cacheCode)) {
-            realLayer._icon.classList.add("cachetur-marker-added");
-        } else {
-            realLayer._icon.classList.remove("cachetur-marker-added");
-        }
+// The GC code of a marker on a Project-GC map, from whatever carries it: the label (Leaflet 0.7 with the label plugin),
+// the tooltip (Leaflet 1.x), the title or the pop-up. Labels start with the code ("GC123 - Name").
+function ctPgcMarkerCode(marker) {
+    const text = function (value) { return typeof value === "string" ? value : (value && value.outerHTML) || ""; };
+    const options = marker.options || {};
+    for (const value of [marker.label && marker.label._content, marker._tooltip && marker._tooltip._content, options.title, options.alt]) {
+        const m = text(value).replace(/<[^>]*>/g, " ").match(/^\s*(GC[A-Z0-9]+\b|[A-Z0-9]+(?= - ))/i);
+        if (m) return m[1];
     }
+    const link = text(marker._popup && marker._popup._content).match(/coord\.info\/(GC[A-Z0-9]+)/i);
+    return link ? link[1] : _ctPgcMarkerCodes.get(marker) || "";
+}
+
+function ctPGCCheckAndMarkLayer(layer) {
+    const marker = layer.layer ? layer.layer : layer;
+    const icon = marker._icon; // only markers have one, and only while they are on the map
+    if (!icon || !icon.classList || icon.classList.contains("cachetur-map_marker")) return; // our own markers
+
+    if (ctCodeAlreadyAdded(ctPgcMarkerCode(marker))) icon.classList.add("cachetur-marker-added");
+    else icon.classList.remove("cachetur-marker-added");
 }
 
 

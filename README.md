@@ -13,6 +13,12 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.7
+
+Saturday 26. Dec 2026 09:28
+
+- Project-GC maps: caches that are already on the selected trip or list are marked on the map again, now with a green ring and background. A cache you add from the map is marked right away
+
 ### Version 4.0.6
 
 Thursday 24. Dec 2026 19:29
