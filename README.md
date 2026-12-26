@@ -13,6 +13,13 @@ Times posted are UTC+1 times
 
 
 
+### Version 4.0.8
+
+Saturday 26. Dec 2026 14:29
+
+- "Found by" also shows your geocaching.com friends who have found the cache, marked "(friend)", also when they are not on the trip. This needs the setting "Fetch your friends list from geocaching.com" on cachetur.no. On Project-GC maps you see all the names when you hover over the line
+- New map on geocaching.com: when you go from one cache to the next, the lists and trips, "Found by" and D/T information from the previous cache are removed, and an answer that arrives late is no longer shown on the wrong cache
+
 ### Version 4.0.7
 
 Saturday 26. Dec 2026 09:28

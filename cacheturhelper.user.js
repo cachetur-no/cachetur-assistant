@@ -3,7 +3,7 @@
 // @name:no         Cacheturassistenten
 // @author          cachetur.no, thomfre
 // @namespace       http://cachetur.no/
-// @version         4.0.7
+// @version         4.0.8
 // @description     Companion script for cachetur.no
 // @description:no  Hjelper deg å legge til cacher i cachetur.no
 // @icon            https://cachetur.net/img/logo_top.png
@@ -1718,10 +1718,12 @@ function ctGetPublicLists(cache) {
 }
 
 function ctGetPublicLists_gc_map_new(cache) {
+    const activeCache = _ctNewMapActiveCache;
     ctApiCall("cache_get_lists", {
             "code": cache
         },
         function(data) {
+            if (activeCache !== _ctNewMapActiveCache) return; // a late answer: another cache is open now
             if (data.length <= 0) {
                 console.log("Couldn't find any lists or trip templates for the given cache");
                 return;
@@ -1737,6 +1739,7 @@ function ctGetPublicLists_gc_map_new(cache) {
             });
             listHtml = listHtml + '</ul></div></div>';
 
+            $('.cachetur-controls-container').remove(); // the same cache was opened again before this answer
             $('.cache-preview-action-menu').prepend(listHtml);
         });
 }
@@ -2075,6 +2078,10 @@ function ctWatchNewMap() {
             return;
         }
         _ctNewMapActiveCache = cacheCode;
+        // The panel may be reused for the next cache: remove our blocks for the previous one, and let D/T run again
+        $("ul#cachetur-controls-container").prev("br").remove();
+        $("ul#cachetur-controls-container, ul#cachetur-found-by-container, .cachetur-controls-container, .ct-dtinfo").remove();
+        $(".cache-preview-attributes").removeAttr("data-ct-dt");
         $(".cachetur-add-code").data("code", cacheCode);
         ctAddToCoordInfoLink($('.cache-metadata-code'));
         ctUpdateAddImage();
@@ -3273,11 +3280,16 @@ function ctSetIconForCode(code) {
     // Query backend for "found by" info for this code in the selected trip
     const id = $("#cachetur-tur-valg").val();
 
-    ctApiCall("planlagt_check_find", { tur: id, code: code }, function(foundBy) {
-
-        if (foundBy === "") return "";
+    // includefriends: also name the user's friends who found the cache, marked as friends by the server
+    ctApiCall("planlagt_check_find", { tur: id, code: code, includefriends: "true" }, function(foundBy, error) {
 
         const img = $(".cachetur-add-code[data-code='" + ctCss(code) + "']");
+        if (foundBy === "") {
+            // New map: nobody found it on the trip selected now, so the previous trip's names must go
+            if (_ctPage === "gc_map_new" && !error && img.length > 0 && id === $("#cachetur-tur-valg").val()) $("#cachetur-found-by-container").remove();
+            return "";
+        }
+
         if (img.length <= 0) return;
 
         // Avoid duplicates globally and per-popup
@@ -3309,7 +3321,8 @@ function ctSetIconForCode(code) {
         if (_ctPage === "gc_map") {
             img.closest(".map-item").find(".cachetur-found-by-container").remove();
             img.closest(".map-item").append(
-                '<div class="links Clear cachetur-found-by-container">' +
+                // A long list scrolls, so the pop-up doesn't grow off the map
+                '<div class="links Clear cachetur-found-by-container"' + (foundBy.length > 250 ? ' style="max-height:7em; overflow:auto;"' : '') + '>' +
                     '<b><img src="https://cachetur.no/api/img/attfind.png" /> ' + ctTH('foundby') + '</b> ' + ctEsc(foundBy) +
                 '</div>'
             );
@@ -3324,7 +3337,7 @@ function ctSetIconForCode(code) {
         const foundLine = $(
             '<div class="cachetur-found-by-container" ' +
             '     style="display:block; clear:both; margin-top:4px; position:relative; z-index:2; ' +
-            '            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' +
+            '            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="' + ctEsc(foundBy) + '">' +
                 '<b><img src="https://cachetur.no/api/img/attfind.png" style="vertical-align:text-bottom; margin-right:4px;" /> ' +
                 ctTH('foundby') + '</b> ' + ctEsc(foundBy) +
             '</div>'
@@ -3444,16 +3457,17 @@ GM_xmlhttpRequest({
 
         }
 
+        $(".ct-dtinfo").remove();
         if (nbDT != "0") {
             if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            $("div.cache-preview-action-menu").append("<div> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br>");
+            $("div.cache-preview-action-menu").append("<div class=\"ct-dtinfo\"> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br class=\"ct-dtinfo\">");
             }
-            $("div.header-top").append("<div> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br>");
+            $("div.header-top").append("<div class=\"ct-dtinfo\"> " + ctTH('dt.you') + "   " + ctEsc(nbDT) + " " + ctTH('dt.caches') + "</div><br class=\"ct-dtinfo\">");
         } else {
             if ($('#GClh_II_running')[0] && $('gclh_nav#ctl00_gcNavigation')[0]) {
-            $("div.cache-preview-action-menu").append("<div>" + ctTH('dt.new') + "</div>");
+            $("div.cache-preview-action-menu").append("<div class=\"ct-dtinfo\">" + ctTH('dt.new') + "</div>");
             }
-            $("div.header-top").append("<div>" + ctTH('dt.new') + "</div>");
+            $("div.header-top").append("<div class=\"ct-dtinfo\">" + ctTH('dt.new') + "</div>");
         }
     }
           });
